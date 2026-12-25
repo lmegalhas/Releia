@@ -1,6 +1,6 @@
 // Conversa com a IA. Ela responde e propõe; as propostas aparecem na página e aqui, para o autor decidir.
 
-import {$, avisoDeEnvio, botao, com, criar, dolares, emitir, mandar, modeloAtual, novoId, ouvir, plural, preferir, servidor} from "./base.js";
+import {$, avisoDeEnvio, botao, com, criar, dolares, emitir, mandar, modeloAtual, novoId, ouvir, plural, preferir, rotular, servidor} from "./base.js";
 import {L, guardarLogo, mudou, paraIA, sincronizar} from "./livro.js";
 import {abertas, aceitar, descrever, fotografarLugares, ignorar, receberNotas, verNota} from "./notas.js";
 import {selecao, textoSelecionado, acoes} from "./pagina.js";
@@ -44,7 +44,7 @@ acoes.perguntar = () => {
   if (!s || s.vazia) return;
   sincronizar();
   trecho = {texto: textoSelecionado(s), de: s.a.b, ate: s.z.b};
-  $("selecionado").replaceChildren(criar("span", "", `“${trecho.texto.length > 110 ? trecho.texto.slice(0, 110) + "…" : trecho.texto}”`), botao("Tirar", soltarTrecho));
+  $("selecionado").replaceChildren(criar("span", "", `“${trecho.texto.length > 110 ? trecho.texto.slice(0, 110) + "…" : trecho.texto}”`), botao("Tirar", soltarTrecho, "discreto", "close"));
   $("selecionado").hidden = false;
   $("flutuante").hidden = true;
   trocarAba("chat");
@@ -59,13 +59,13 @@ function mostrarGasto() {
 }
 ouvir("gasto", mostrarGasto);
 
-const EXEMPLOS = ["Os nomes dos personagens estão iguais no livro todo?", "Troque os hifens das falas por travessão neste capítulo",
-                  "Tem alguma parte confusa neste capítulo?", "Escreva uma descrição para o livro e coloque na ficha"];
+const EXEMPLOS = [["person_search", "Os nomes dos personagens estão iguais no livro todo?"], ["swap_horiz", "Troque os hifens das falas por travessão neste capítulo"],
+                  ["help", "Tem alguma parte confusa neste capítulo?"], ["edit", "Escreva uma descrição para o livro e coloque na ficha"]];
 function boasVindas() {
   const b = com(criar("div", "boas-vindas"), criar("h2", "", "Converse sobre o livro"),
     criar("p", "", "Pergunte ou peça uma mudança. A IA lê o livro e propõe. Nada muda no texto até você aceitar."));
-  if (!servidor.ia) return com(b, criar("p", "motivo", "A IA ainda não está ligada. A aba Revisão já funciona sem ela."), botao("Ligar a IA", abrirAjustes, "botao escuro"));
-  return com(b, com(criar("div", "atalhos"), EXEMPLOS.map(t => botao(t, () => conversar(t), ""))));
+  if (!servidor.ia) return com(b, criar("p", "motivo", "A IA ainda não está ligada. A aba Revisão já funciona sem ela."), botao("Ligar a IA", abrirAjustes, "botao escuro", "key"));
+  return com(b, com(criar("div", "atalhos"), EXEMPLOS.map(([nome, t]) => botao(t, () => conversar(t), "", nome))));
 }
 
 function desenharFala(f) {
@@ -77,14 +77,14 @@ function desenharFala(f) {
   const caixa = criar("div", "propostas"), trocas = vivas.filter(n => n.tipo !== "nota");
   if (vivas.length) {
     caixa.append(com(criar("div", "linha"), criar("strong", "", plural(vivas.length, "proposta", "propostas")),
-      trocas.length > 1 && botao(`Aceitar as ${trocas.length}`, () => aceitar(trocas), "discreto sim"),
-      vivas.length > 1 && botao("Recusar todas", () => ignorar(vivas), "discreto nao")));
+      trocas.length > 1 && botao(`Aceitar as ${trocas.length}`, () => aceitar(trocas), "discreto sim", "done_all"),
+      vivas.length > 1 && botao("Recusar todas", () => ignorar(vivas), "discreto nao", "remove_done")));
   }
   for (const n of vivas.slice(0, 30)) {
     caixa.append(com(criar("div", "cartao"), descrever(n), criar("p", "motivo", n.motivo), com(criar("div", "escolha"),
-      n.tipo !== "nota" && botao("Aceitar", () => aceitar([n]), "discreto sim"),
-      botao(n.tipo === "nota" ? "Ok" : "Recusar", () => ignorar([n]), "discreto nao"),
-      n.arquivo && botao("Ver no texto", () => verNota(n)))));
+      n.tipo !== "nota" && botao("Aceitar", () => aceitar([n]), "discreto sim", "check"),
+      botao(n.tipo === "nota" ? "Ok" : "Recusar", () => ignorar([n]), "discreto nao", "close"),
+      n.arquivo && botao("Ver no texto", () => verNota(n), "discreto", "my_location"))));
   }
   if (vivas.length > 30) caixa.append(criar("p", "motivo", `e mais ${vivas.length - 30}, na aba Revisão.`));
   const aceitas = feitas.filter(x => x === "aceita").length;
@@ -116,7 +116,7 @@ async function conversar(texto) {
   const dela = {id: novoId(), papel: "user", texto: pedido.slice(0, 8000), mostra: texto.trim()};
   const fala = {id: novoId(), papel: "assistant", texto: "", pensando: true, passos: []};
   L.conversa.push(dela, fala);
-  $("enviar").textContent = "Parar";
+  rotular($("enviar"), "stop", "Parar");
   $("pedido").value = "";
   soltarTrecho();
   desenharConversa();
@@ -130,7 +130,7 @@ async function conversar(texto) {
     fala.texto = r.resposta;
   } catch (e) { falha = e; }
   ocupada = null;
-  $("enviar").textContent = "Enviar";
+  rotular($("enviar"), "send", "Enviar");
   if (minha !== L.sessao) return;
   fala.pensando = false;
   if (falha && propostas) fala.texto = falha.name === "AbortError" ? "Parei. O que já propus continua valendo." : `Parei no meio. ${falha.message}`;

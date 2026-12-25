@@ -1,9 +1,10 @@
-// A pilha de capítulos ao lado da página.
-import {$, botao, com, criar, erro, ouvir, paraBase64, pegarArquivo, perguntar, plural} from "./base.js";
-import {L, acrescentar, pagina, palavras} from "./livro.js";
+// A coluna da esquerda: capa, ficha, capítulos e os subtítulos do capítulo aberto.
+import {$, botao, botaoIcone, com, criar, erro, icone, limpar, ouvir, paraBase64, pegarArquivo, perguntar, plural} from "./base.js";
+import {L, acrescentar, mudarFicha, mudou, pagina, palavras, textoBloco} from "./livro.js";
 import {escolher, por} from "./pagina.js";
-import {abertas} from "./notas.js";
+import {abertas, mostrarLugar} from "./notas.js";
 import {ver} from "./abas.js";
+import {abrirMenu} from "./menus.js";
 
 export function desenharCapa(el, capa, titulo) {
   if (!capa) return el.replaceChildren(criar("span", "", titulo));
@@ -14,29 +15,34 @@ export function desenharCapa(el, capa, titulo) {
 }
 function desenhar() {
   if (!L.livro) return;
-  const ps = L.livro.paginas, conta = ps.map(palavras), maior = Math.max(1, ...conta), porArquivo = new Map();
+  const ps = L.livro.paginas, conta = ps.map(palavras), porArquivo = new Map();
   for (const n of abertas()) porArquivo.set(n.arquivo, (porArquivo.get(n.arquivo) || 0) + 1);
   for (const o of L.livro.ocorrencias) if (!o.corrigido) porArquivo.set(o.arquivo, (porArquivo.get(o.arquivo) || 0) + 1);
-  $("titulo").textContent = L.livro.ficha.title;
+  if (document.activeElement !== $("titulo")) $("titulo").value = L.livro.ficha.title;
   document.title = `${L.livro.ficha.title} · Releia`;
   desenharCapa($("capa"), L.livro.capa, L.livro.ficha.title);
   $("ficha").setAttribute("aria-current", L.atual === null);
   $("pilha").replaceChildren(...ps.map((p, n) => {
-    const notas = porArquivo.get(p.arquivo) || 0, li = criar("li"), b = botao(p.titulo, () => { escolher(p.arquivo); ver("pagina"); }, "tomo");
-    b.style.setProperty("--l", `${66 + 30 * Math.sqrt(conta[n] / maior)}%`);
+    const notas = porArquivo.get(p.arquivo) || 0, li = criar("li"), b = botao("", () => { escolher(p.arquivo); ver("pagina"); }, "tomo");
+    com(b, icone("article"), criar("span", "", p.titulo));
+    b.title = p.titulo;
     if (notas) {
       const m = criar("span", "tem", notas > 99 ? "99+" : notas);
       m.setAttribute("aria-label", plural(notas, "nota", "notas"));
       b.append(m);
     }
-    li.append(b);
+    const linha = com(criar("div", "capitulo"), b);
+    li.append(linha);
     if (p.arquivo === L.atual) {
       b.setAttribute("aria-current", "true");
-      const subir = botao("Subir", () => mover(n, -1)), descer = botao("Descer", () => mover(n, 1)), fora = botao("Apagar", () => apagar(p));
-      subir.disabled = n === 0;
-      descer.disabled = n === ps.length - 1;
-      fora.disabled = ps.length < 2;
-      li.append(com(criar("div", "mexer"), subir, descer, fora));
+      const mais = botaoIcone("more_vert", `Opções de “${p.titulo}”`, e => abrirMenu(mais, [
+        {nome: "Mover para cima", icone: "arrow_upward", desligado: n === 0, fazer: () => mover(n, -1)},
+        {nome: "Mover para baixo", icone: "arrow_downward", desligado: n === ps.length - 1, fazer: () => mover(n, 1)}, null,
+        {nome: "Apagar capítulo", icone: "delete", desligado: ps.length < 2, fazer: () => apagar(p)}], {teclado: e.detail === 0}), "icone mexer");
+      mais.setAttribute("aria-haspopup", "menu");
+      linha.append(mais);
+      const partes = p.blocos.map((x, i) => ({x, i})).filter(({x, i}) => i && x.tipo === "titulo" && textoBloco(x).trim());
+      if (partes.length) li.append(com(criar("ul", "partes"), partes.slice(0, 60).map(({x, i}) => com(criar("li"), botao(limpar(textoBloco(x)), () => mostrarLugar(p.arquivo, i), "")))));
     }
     return li;
   }));
@@ -59,6 +65,16 @@ async function apagar(p) {
   const n = L.livro.paginas.indexOf(p);
   acrescentar({tipo: "capitulo_apagar", arquivo: p.arquivo}, {depois: () => { L.atual = L.livro.paginas[Math.min(n, L.livro.paginas.length - 1)]?.arquivo ?? null; }});
 }
+$("titulo").onchange = e => {
+  const v = limpar(e.target.value);
+  if (!v) { e.target.value = L.livro.ficha.title; return erro("O livro precisa de um título."); }
+  e.target.value = v;
+  if (mudarFicha("title", v)) mudou();
+};
+$("titulo").onkeydown = e => {
+  if (e.key === "Escape") e.target.value = L.livro.ficha.title;
+  if (e.key === "Enter" || e.key === "Escape") e.target.blur();
+};
 $("capa").onclick = () => pegarArquivo("image/png,image/jpeg,image/gif", async a => {
   try { await acrescentar({tipo: "capa", dados: paraBase64(new Uint8Array(await a.arrayBuffer()))}); } catch (e) { erro(e.message); }
 });

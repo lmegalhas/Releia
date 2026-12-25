@@ -2,7 +2,7 @@
 // página, e só viram edição quando o autor aceita.
 
 import * as M from "./modelo.js";
-import {$, avisar, botao, com, criar, emitir, erro, estreita, novoId, ouvir, plural, preferencias, servidor, suave} from "./base.js";
+import {$, avisar, botao, botaoIcone, com, criar, icone, emitir, erro, estreita, novoId, ouvir, plural, preferencias, servidor, suave} from "./base.js";
 import {L, acrescentar, assinar, editavel, mudarFicha, mudou, pagina, paragrafo, resolver, semId, sincronizar, textoBloco, trocar} from "./livro.js";
 import {alinhar, comTipo, compondo, deslocamento, escolher, faixa, indice, papel, ponto, selecao} from "./pagina.js";
 import {ver} from "./abas.js";
@@ -13,6 +13,8 @@ const TROCA = {apagar: "Apagar o parágrafo", titulo: "Virar título", subtitulo
 const CAMPO = {title: "Título do livro", creator: "Autoria", language: "Idioma", publisher: "Editora", description: "Descrição"};
 const ESTILO = {negrito: "Negrito", italico: "Itálico", sublinhado: "Sublinhado"};
 export const nomeDaCamada = id => id === "chat" ? "Chat" : servidor.camadas.find(c => c.id === id)?.nome || id;
+const ICONE = {ortografia: "spellcheck", sintaxe: "account_tree", semantica: "psychology", fatos: "fact_check", consistencia: "rule", repeticoes: "repeat", chat: "chat"};
+export const iconeDaCamada = id => icone(ICONE[id] || "comment");
 export const temTroca = n => n.tipo !== "nota";
 
 /* ---------- receber ---------- */
@@ -202,20 +204,21 @@ export function descrever(n) {
   return p;
 }
 export function etiqueta(n) {
-  const e = criar("span", "etiqueta", nomeDaCamada(n.modulo));
+  const e = com(criar("span", "etiqueta"), iconeDaCamada(n.modulo), nomeDaCamada(n.modulo));
   e.dataset.modulo = n.modulo;
   return e;
 }
 export function botoes(n, depois = () => {}) {
   const e = criar("div", "escolha"), iguais = iguaisNoLivro(n).length;
-  const fazer = f => async () => { await f(); depois(); };
-  if (temTroca(n)) e.append(botao("Aceitar sugestão", fazer(() => aceitar([n])), "botao escuro"));
-  e.append(botao("Ignorar", fazer(() => ignorar([n]))));
+  // A lista de notas só é refeita quando o clique termina. A próxima nota abre depois disso.
+  const fazer = f => async () => { await f(); setTimeout(depois); };
+  if (temTroca(n)) e.append(botao("Aceitar sugestão", fazer(() => aceitar([n])), "botao escuro", "check"));
+  e.append(botao("Ignorar", fazer(() => ignorar([n])), "discreto", "close"));
   if (n.modulo !== "chat" && n.chave) {
-    e.append(botao(`Ignorar em todo o livro${iguais > 1 ? ` (${iguais})` : ""}`, fazer(() => ignorarTudo(n))));
+    e.append(botao(`Ignorar em todo o livro${iguais > 1 ? ` (${iguais})` : ""}`, fazer(() => ignorarTudo(n)), "discreto", "remove_done"));
     const termo = n.modulo === "repeticoes" ? n.chave : n.trecho;
     if (["ortografia", "consistencia", "repeticoes"].includes(n.modulo) && /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u.test(termo) && termo.split(" ").length < 4)
-      e.append(botao("Está certo, pôr no dicionário", fazer(() => porNoDicionario(termo))));
+      e.append(botao("Está certo, pôr no dicionário", fazer(() => porNoDicionario(termo)), "discreto", "dictionary"));
   }
   return e;
 }
@@ -277,9 +280,13 @@ export function marcar() {
     }
   }
   $("legenda").hidden = !mostrar || !naPagina.length;
-  margem(porBloco);
-  if (balao && !L.notas.some(n => n.id === balao)) fecharBalao();
-  else if (balao) posicionarBalao();
+  if (balao && !naPagina.some(x => x.n.id === balao)) balao = null;
+  emCartoes = cabemCartoes();
+  $("mesa").classList.toggle("com-notas", emCartoes);
+  $("margem").className = emCartoes ? "margem cartoes" : "margem";
+  if (emCartoes) porCartoes();
+  else { prontos.clear(); porMarcadores(porBloco); }
+  desenharBalao();
 }
 
 function porFantasmas(el, lista) {
@@ -305,48 +312,104 @@ function porFantasmas(el, lista) {
   }
 }
 
-function margem(porBloco) {
+function porMarcadores(porBloco) {
   $("margem").replaceChildren(...[...porBloco].map(([bloco, lista]) => {
-    const el = papel.children[bloco], b = botao(lista.length > 1 ? String(lista.length) : "", () => abrirBalao(lista[0].n), "marcador");
+    const el = papel.children[bloco], b = botao("", () => abrirBalao(lista[0].n), "marcador");
     if (!el) return "";
+    b.append(iconeDaCamada(lista[0].n.modulo), lista.length > 1 ? String(lista.length) : "");
     b.style.top = el.offsetTop + "px";
     b.dataset.modulo = lista[0].n.modulo;
     b.setAttribute("aria-label", `${plural(lista.length, "nota", "notas")} neste parágrafo, ${nomeDaCamada(lista[0].n.modulo)}`);
     return b;
   }));
 }
-new ResizeObserver(() => { if (L.livro) requestAnimationFrame(() => emitir("marcas")); }).observe(papel);
+const tamanhos = new ResizeObserver(() => { if (L.livro) requestAnimationFrame(() => emitir("marcas")); });
+for (const el of [papel, $("mesa")]) tamanhos.observe(el);
 
-/* ---------- balão ---------- */
+/* ---------- cartões ao lado da folha ---------- */
 
-let balao = null;  // id da nota aberta
+// Com espaço na tela, cada nota vira um cartão na altura do trecho dela. Sem espaço, ficam os marcadores e o balão.
+const CARTAO = 272, VAO = 16, MAXIMO = 80;
+const prontos = new Map();  // id da nota: {assinatura, el}
+let emCartoes = false, balao = null;  // balao é o id da nota aberta
+const cabemCartoes = () => !estreita() && preferencias.marcas && naPagina.length > 0
+  && $("mesa").clientWidth >= 38 * preferencias.letra + CARTAO + 3 * VAO;
+
+function porCartoes() {
+  const ativo = naPagina.findIndex(x => x.n.id === balao), de = Math.max(0, Math.min(ativo - MAXIMO / 2, naPagina.length - MAXIMO));
+  const lista = naPagina.slice(de, de + MAXIMO), els = lista.map((x, k) => {
+    const i = de + k, {n} = x, aberto = i === ativo;
+    const assinatura = JSON.stringify([nomeDaCamada(n.modulo), n, aberto && [i, naPagina.length, iguaisNoLivro(n).length]]), velho = prontos.get(n.id);
+    if (velho?.assinatura === assinatura) return velho.el;
+    const el = aberto ? com(criar("section", "nota-lado aberta"), conteudo(i)) : cartaoFechado(n);
+    el.dataset.modulo = n.modulo;
+    el.dataset.id = n.id;
+    prontos.set(n.id, {assinatura, el});
+    return el;
+  });
+  const ids = new Set(lista.map(x => x.n.id));
+  for (const id of prontos.keys()) if (!ids.has(id)) prontos.delete(id);
+  const m = $("margem"), resto = naPagina.length - de - lista.length;
+  if (resto) els.push(botao(`Mais ${plural(resto, "nota", "notas")} neste capítulo`, () => irPara(naPagina[de + MAXIMO]), "nota-lado resto"));
+  if (els.length !== m.children.length || els.some((e, i) => e !== m.children[i])) {
+    const foco = m.contains(document.activeElement);
+    m.replaceChildren(...els);
+    if (foco) m.querySelector(".aberta button")?.focus({preventScroll: true});
+  }
+  // Mede tudo antes de mover.
+  const folha = $("folha").getBoundingClientRect().top, alto = els.map(e => e.offsetHeight + 8), quer = lista.map(x => Math.max(0, lugar(x).top - folha - 8)), topo = [];
+  let fim = 0;
+  els.forEach((_, i) => { topo[i] = Math.max(quer[i] ?? 0, fim); fim = topo[i] + alto[i]; });
+  const k = ativo - de;
+  if (ativo >= 0 && topo[k] > quer[k]) {
+    // A nota aberta fica na altura do trecho. As de cima sobem e as de baixo se ajeitam.
+    topo[k] = quer[k];
+    for (let i = k - 1; i >= 0; i--) topo[i] = Math.min(topo[i], topo[i + 1] - alto[i]);
+    for (let i = k + 1; i < els.length; i++) topo[i] = Math.max(quer[i] ?? 0, topo[i - 1] + alto[i - 1]);
+  }
+  els.forEach((e, i) => { e.style.top = topo[i] + "px"; });
+}
+function cartaoFechado(n) {
+  const c = criar("section", "nota-lado"), acoes = criar("div", "rapidas");
+  if (temTroca(n)) acoes.append(botaoIcone("check", "Aceitar sugestão", () => aceitar([n]), "icone sim"));
+  acoes.append(botaoIcone("close", "Ignorar", () => ignorar([n]), "icone nao"));
+  const abrir = botao(n.categoria, () => irPara(naPagina.find(x => x.n.id === n.id)), "abrir");
+  return com(c, com(criar("div", "quem"), com(criar("div"), etiqueta(n), abrir), acoes), temTroca(n) && descrever(n), criar("p", "motivo", n.motivo));
+}
+
+/* ---------- a nota aberta ---------- */
+
 export function fecharBalao() {
+  const tinha = balao;
   balao = null;
   $("balao").hidden = true;
   realces.get("aberta")?.clear();
+  if (tinha && emCartoes) porCartoes();
 }
 export function abrirBalao(n) {
   balao = n.id;
+  if (emCartoes) porCartoes();
   desenharBalao();
 }
 function desenharBalao() {
   const i = naPagina.findIndex(x => x.n.id === balao), b = $("balao");
-  if (i < 0) return fecharBalao();
+  if (i < 0) { b.hidden = true; realces.get("aberta")?.clear(); return; }
+  b.hidden = emCartoes;
+  if (!emCartoes) {
+    b.dataset.modulo = naPagina[i].n.modulo;
+    b.replaceChildren(...conteudo(i));
+  }
+  posicionarBalao();
+}
+function conteudo(i) {
   const {n} = naPagina[i], ir = d => () => { const x = naPagina[(i + d + naPagina.length) % naPagina.length]; irPara(x); };
   const topo = com(criar("div", "linha"), etiqueta(n));
   if (naPagina.length > 1) {
-    const antes = botao("‹", ir(-1), "seta"), depois = botao("›", ir(1), "seta");
-    antes.setAttribute("aria-label", "Nota anterior");
-    depois.setAttribute("aria-label", "Próxima nota");
-    topo.append(com(criar("span", "passar-notas"), antes, criar("span", "", `${i + 1} de ${naPagina.length}`), depois));
+    topo.append(com(criar("span", "passar-notas"), botaoIcone("chevron_left", "Nota anterior", ir(-1)), criar("span", "", `${i + 1} de ${naPagina.length}`),
+      botaoIcone("chevron_right", "Próxima nota", ir(1))));
   }
-  const x = botao("×", fecharBalao, "fechar");
-  x.setAttribute("aria-label", "Fechar nota");
-  topo.append(x);
-  b.dataset.modulo = n.modulo;
-  b.replaceChildren(topo, criar("h3", "", n.categoria), temTroca(n) ? descrever(n) : "", criar("p", "motivo", n.motivo), ...ligados(n), botoes(n, () => seguir(i)));
-  b.hidden = false;
-  posicionarBalao();
+  topo.append(botaoIcone("close", "Fechar nota", fecharBalao, "icone fechar"));
+  return [topo, criar("h3", "", n.categoria), temTroca(n) ? descrever(n) : "", criar("p", "motivo", n.motivo), ...ligados(n), botoes(n, () => seguir(i))];
 }
 export function ligados(n) {
   if (!n.outros?.length) return [];
@@ -367,14 +430,17 @@ function seguir(i) {
   const ps = L.livro.paginas, n = ps.findIndex(p => p.arquivo === L.atual), resto = [...ps.slice(n + 1), ...ps.slice(0, n)].find(p => abertas(p.arquivo).length);
   avisar("Este capítulo não tem mais notas.", resto && [`Ir para “${resto.titulo}”`, () => { escolher(resto.arquivo); if (naPagina[0]) irPara(naPagina[0]); }]);
 }
+// Onde a nota está na tela: o trecho dela ou, sem trecho, o parágrafo.
+const faixaDe = x => x.n.trecho ? faixa(x.a.bloco, x.a.inicio, x.a.inicio + x.n.trecho.length) : null;
+const lugar = x => (faixaDe(x) || papel.children[x.a.bloco] || papel).getBoundingClientRect();
 function posicionarBalao() {
   const x = naPagina.find(y => y.n.id === balao), b = $("balao");
-  if (!x) return fecharBalao();
-  const el = papel.children[x.a.bloco], r = faixa(x.a.bloco, x.a.inicio, x.a.inicio + (x.n.trecho?.length || 0));
+  if (!x) return;
   realces.get("aberta")?.clear();
-  if (x.n.trecho) realcar("aberta", r);
+  realcar("aberta", faixaDe(x));
+  if (emCartoes) return;
   if (estreita()) { b.style.top = b.style.left = ""; return; }
-  const folha = $("folha").getBoundingClientRect(), alvo = x.n.trecho && r ? r.getBoundingClientRect() : el.getBoundingClientRect();
+  const folha = $("folha").getBoundingClientRect(), alvo = lugar(x);
   b.style.top = alvo.bottom - folha.top + 10 + "px";
   b.style.left = Math.max(0, Math.min(folha.width - b.offsetWidth, alvo.left - folha.left - 20)) + "px";
 }
@@ -392,4 +458,4 @@ addEventListener("keydown", e => { if (e.key === "Escape" && balao && !document.
 ouvir("digitando", fecharBalao);
 ouvir("fechou", fecharBalao);
 ouvir("capitulo", outro => { if (outro) fecharBalao(); marcar(); });
-for (const e of ["marcas", "mudou", "livro", "servidor"]) ouvir(e, () => { marcar(); if (balao) desenharBalao(); });
+for (const e of ["marcas", "mudou", "livro", "servidor"]) ouvir(e, marcar);

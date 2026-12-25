@@ -1,7 +1,7 @@
 // Versões: fotos da lista de edições. Como o original nunca muda, voltar é só trocar a lista.
 
 import * as M from "./modelo.js";
-import {$, avisar, baixarArquivo, botao, com, criar, janela, novoId, perguntar, plural, quando} from "./base.js";
+import {$, avisar, baixarArquivo, botao, com, criar, janela, novoId, perguntar, plural, quando, rotular} from "./base.js";
 import {L, consertar, editavel, noServidor, sincronizar, textoBloco} from "./livro.js";
 import {reancorar} from "./notas.js";
 
@@ -73,19 +73,19 @@ export function abrirVersoes() {
     const nova = botao("Guardar a versão de agora", async () => {
       const r = await perguntar("Guardar versão", [{nome: "nome", rotulo: "Nome", valor: "", dica: "Primeira revisão pronta", obrigatorio: true, maxLength: 80}], "Guardar");
       if (r) { fotografar(r.nome.trim(), false); j.redesenhar(); }
-    }, "botao escuro");
+    }, "botao escuro", "bookmark_add");
     const original = {nome: "Manuscrito original", hora: null, operacoes: []};
     const lista = criar("ol", "versoes");
     for (const v of [...[...L.versoes].reverse(), original]) {
       const dif = criar("div", "comparacao"), acoes = criar("div", "escolha");
       const ver = botao("Ver o que mudou", () => {
-        if (dif.childNodes.length) { dif.replaceChildren(); ver.textContent = "Ver o que mudou"; return; }
-        ver.textContent = "Esconder";
+        if (dif.childNodes.length) { dif.replaceChildren(); rotular(ver, "compare", "Ver o que mudou"); return; }
+        rotular(ver, "visibility_off", "Esconder");
         comparar(v, dif);
-      });
-      acoes.append(ver, botao("Voltar para esta", () => { j.fechar(); voltarPara(v); }));
-      if (v === original) acoes.append(botao("Baixar o arquivo original", () => baixarArquivo(L.fonte || L.original, (L.fonte || L.original).name)));
-      else acoes.append(botao("Apagar", () => { L.versoes = L.versoes.filter(x => x !== v); j.redesenhar(); }));
+      }, "discreto", "compare");
+      acoes.append(ver, botao("Voltar para esta", () => { j.fechar(); voltarPara(v); }, "discreto", "history"));
+      if (v === original) acoes.append(botao("Baixar o arquivo original", () => baixarArquivo(L.fonte || L.original, (L.fonte || L.original).name), "discreto", "download"));
+      else acoes.append(botao("Apagar", () => { L.versoes = L.versoes.filter(x => x !== v); j.redesenhar(); }, "discreto", "delete"));
       lista.append(com(criar("li", v.auto === false || v === original ? "marcada" : ""), criar("strong", "", v.nome),
         criar("span", "motivo", v.hora ? `${quando(v.hora)}, ${plural(v.operacoes.length, "edição", "edições")}` : "Como você enviou, sem nenhuma edição. Nunca é alterado nem apagado."), acoes, dif));
     }

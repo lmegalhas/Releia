@@ -25,6 +25,7 @@ O navegador abre em http://127.0.0.1:8000. Tem um livro de exemplo na tela inici
 - **Conserto do arquivo:** sumário, links internos, código inválido, lista de arquivos e metadados. Recusa ebooks com DRM.
 - **Revisão em camadas,** juntas ou separadas: ortografia e gramática, sintaxe, semântica, fontes e fatos (ABNT, APA, Chicago, MLA ou Vancouver), consistência, repetições e vícios.
 - **Chat:** você pede uma mudança, a IA propõe e você decide.
+- **Tela no estilo de um editor de documentos:** menus e barra de ferramentas em cima, capítulos à esquerda, a página no meio e as sugestões como cartões na margem.
 - **Bíblia do livro:** personagens, lugares, termos, siglas, datas, linha do tempo e fontes, mais o dicionário do autor.
 - **Versões:** uma antes e outra depois de cada rodada de sugestões aceitas. O manuscrito original nunca é alterado nem apagado.
 - **Publicar:** relatório de qualidade e exportação limpa em EPUB, PDF diagramado e Word. O arquivo `.releia` leva o projeto inteiro para outro computador.
@@ -69,7 +70,7 @@ Na primeira vez, o Releia pede para você criar uma senha e mostra o passo a pas
 
 ## Privacidade
 
-- O Releia roda no seu computador. Os livros ficam guardados no navegador: limpar os dados dele apaga a estante. Baixe o projeto em Publicar para ter uma cópia.
+- O Releia roda no seu computador. Os livros ficam guardados no navegador: limpar os dados dele apaga os livros da lista. Baixe o projeto em Publicar para ter uma cópia.
 - As chaves da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. As chaves da IA ficam sem criptografia: quem usa a sua conta do computador consegue ler.
 - Só saem do computador os trechos que a IA lê (para o Google ou para a Anthropic, conforme o modelo), as buscas de fontes que ela faz e o que você salva no Drive.
 - Não tem login de usuários. Não coloque na internet.
@@ -90,7 +91,7 @@ Os testes com o EPUBCheck, o validador oficial, precisam de Java e são pulados 
 | `releia/exportar/` | PDF e Word |
 | `releia/drive/` | cofre da senha, limites e conversa com o Google |
 | `releia/rotas/` | endereços que a tela chama |
-| `releia/web/` | a tela, em módulos JavaScript, sem etapa de build |
+| `releia/web/` | a tela, em módulos JavaScript, sem etapa de build. Os ícones ficam em `icones.svg` |
 | `empacotar/` | programa de dois cliques (`pip install -e ".[exe]"` e `pyinstaller empacotar/releia.spec`) |
 
 Uma camada nova é um arquivo em `releia/revisao/` e uma linha na lista de `releia/revisao/__init__.py`; ela aparece sozinha na tela.

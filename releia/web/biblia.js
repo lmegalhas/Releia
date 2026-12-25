@@ -1,6 +1,6 @@
 // Bíblia do livro: quem, onde, quando e com que nome. Também guarda o dicionário do autor e as fontes.
 
-import {$, botao, campo, com, criar, erro, limpar, mandar, novoId, ouvir, perguntar, plural} from "./base.js";
+import {$, icone, botao, campo, com, criar, erro, limpar, mandar, novoId, ouvir, perguntar, plural, rotular} from "./base.js";
 import {L, mudou, nomeDoCapitulo, pagina, paraIA, sincronizar} from "./livro.js";
 import {fotografarLugares, mostrarLugar, porNoDicionario, situar} from "./notas.js";
 
@@ -73,19 +73,21 @@ async function editar(x) {
   mudou();
 }
 
-const irPara = x => botao(nomeDoCapitulo(x.arquivo), () => mostrarLugar(x.arquivo, x.bloco, x.inicio, x.inicio + (x.trecho?.length || 0)));
+const irPara = x => botao(nomeDoCapitulo(x.arquivo), () => mostrarLugar(x.arquivo, x.bloco, x.inicio, x.inicio + (x.trecho?.length || 0)), "discreto", "my_location");
 function cartao(x) {
   const c = criar("div", "cartao"), onde = (x.arquivos || []).filter(a => pagina(a)).length;
-  com(c, com(criar("div", "linha"), criar("strong", "", x.nome), botao("Editar", () => editar(x))));
+  com(c, com(criar("div", "linha"), criar("strong", "", x.nome), botao("Editar", () => editar(x), "discreto", "edit")));
   if (x.grafias?.length) c.append(criar("p", "motivo", `Também: ${x.grafias.join(", ")}`));
   if (x.fatos.length) c.append(com(criar("ul", "fatos"), x.fatos.map(f => com(criar("li"), f.texto + " ", f.arquivo && pagina(f.arquivo) && irPara(f)))));
   if (x.vezes) c.append(com(criar("p", "motivo"), `${plural(x.vezes, "vez", "vezes")}, em ${plural(onde, "capítulo", "capítulos")}. `, x.arquivo && pagina(x.arquivo) && irPara(x)));
   return c;
 }
 
+const SINAIS = {confirmada: "verified", divergente: "warning", nao_encontrada: "search", precisa_de_fonte: "link"};
 const abertos = new Set(["personagem", "lugar", "evento", "dicionario", "fontes"]);
-function secao(id, nome, itens) {
-  const d = criar("details"), s = criar("summary", "", `${nome} (${itens.length})`);
+const ICONE = {personagem: "person", lugar: "location_on", termo: "label", objeto: "category", evento: "event", sigla: "tag", data: "schedule", fontes: "travel_explore", dicionario: "dictionary"};
+function secao(id, nome, itens, conta = itens.length) {
+  const d = criar("details"), s = rotular(criar("summary"), ICONE[id] || "label", `${nome} (${conta})`);
   d.open = abertos.has(id);
   d.ontoggle = () => { d.open ? abertos.add(id) : abertos.delete(id); };
   return com(d, s, itens);
@@ -101,7 +103,7 @@ export function desenharBiblia() {
   }
   const fontes = L.fontes.filter(f => pagina(f.arquivo) && passa(f.trecho));
   if (fontes.length) saida.push(secao("fontes", "Fontes e dados", fontes.slice(0, 200).map(f => {
-    const c = com(criar("div", "cartao fonte " + f.situacao), criar("b", "", SITUACOES[f.situacao]), criar("p", "troca", `“${f.trecho}”`), criar("p", "motivo", f.explicacao || ""));
+    const c = com(criar("div", "cartao fonte " + f.situacao), rotular(criar("b"), SINAIS[f.situacao] || "help", SITUACOES[f.situacao]), criar("p", "troca", `“${f.trecho}”`), criar("p", "motivo", f.explicacao || ""));
     for (const url of f.links || []) {
       if (!/^https?:\/\//i.test(url)) continue;
       const a = criar("a", "", new URL(url).hostname);
@@ -111,20 +113,19 @@ export function desenharBiblia() {
     return com(c, com(criar("div", "escolha"), irPara(f), f.situacao !== "confirmada" && botao("Eu conferi", () => {
       L.fontes = L.fontes.map(y => y === f ? {...f, situacao: "confirmada", explicacao: "Conferida pelo autor."} : y);
       mudou();
-    })));
+    }, "discreto sim", "check")));
   })));
   if (!saida.length) saida.push(criar("p", "motivo", filtro ? "Nada com esse nome." : "Ainda vazia. O Releia levanta nomes, siglas e datas sem usar IA. Com a IA, a camada Consistência preenche personagens, lugares e a linha do tempo."));
 
   const f = criar("form", "linha"), palavra = campo({nome: "palavra", rotulo: "Palavra que está certa neste livro", maxLength: 60});
-  f.append(palavra, criar("button", "botao claro", "Pôr"));
+  f.append(palavra, rotular(criar("button", "botao claro"), "add", "Pôr"));
   f.onsubmit = e => { e.preventDefault(); porNoDicionario(f.palavra.value); f.palavra.focus(); };
   const palavras = com(criar("div", "palavras"), L.dicionario.filter(passa).map(p => {
-    const b = botao(p + " ×", () => { L.dicionario = L.dicionario.filter(x => x !== p); mudou(); }, "");
+    const b = com(botao(p, () => { L.dicionario = L.dicionario.filter(x => x !== p); mudou(); }, ""), icone("close"));
     b.setAttribute("aria-label", `Tirar ${p} do dicionário`);
     return b;
   }));
-  saida.push(secao("dicionario", "Dicionário do autor", [criar("p", "motivo", "Neologismos, regionalismos, nomes e termos que a revisão não deve apontar."), f, palavras]));
-  saida.at(-1).firstChild.textContent = `Dicionário do autor (${L.dicionario.length})`;
+  saida.push(secao("dicionario", "Dicionário do autor", [criar("p", "motivo", "Neologismos, regionalismos, nomes e termos que a revisão não deve apontar."), f, palavras], L.dicionario.length));
   $("fichas").replaceChildren(...saida);
 }
 $("levantar").onclick = levantar;

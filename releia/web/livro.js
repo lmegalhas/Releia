@@ -4,7 +4,7 @@
 import * as M from "./modelo.js";
 import {Zip} from "./zip.js";
 import * as gaveta from "./gaveta.js";
-import {$, deBase64, emitir, erro, formulario, limpar, novoId, pedir} from "./base.js";
+import {$, deBase64, emitir, erro, formulario, limpar, novoId, pedir, rotular} from "./base.js";
 
 const SALVOS = {operacoes: [], notas: [], ignoradas: [], dicionario: [], biblia: [], fontes: [], versoes: [], revisoes: {},
                 conversa: [], gasto: 0, aba: "revisao", atual: null, drive: {}, rodada: null};
@@ -128,10 +128,10 @@ export function fechar() {
 }
 
 let relogio = null;
-const estado = t => { $("estado").textContent = t; };
+const estado = (t, nome) => rotular($("estado"), nome, t);
 export function guardarLogo() {
   clearTimeout(relogio);
-  estado("Salvando…");
+  estado("Salvando…", "sync");
   relogio = setTimeout(guardarJa, 600);
 }
 export const salvos = () => Object.fromEntries(Object.keys(SALVOS).map(k => [k, k === "conversa" ? L.conversa.filter(f => !f.pensando) : L[k]]));
@@ -142,9 +142,9 @@ export async function guardarJa() {
   const deste = L.id;
   try {
     await gaveta.guardar({id: L.id, ...salvos()}, {id: L.id, data: Date.now(), titulo: L.livro.ficha.title, capa: L.livro.capa});
-    if (deste === L.id && !relogio) estado("Salvo neste navegador");
+    if (deste === L.id && !relogio) estado("Salvo no navegador", "cloud_done");
   } catch {
-    if (deste === L.id) estado("Não deu para salvar aqui. Baixe o projeto em Publicar.");
+    if (deste === L.id) estado("Não deu para salvar aqui. Baixe o projeto em Publicar.", "cloud_off");
   }
 }
 addEventListener("visibilitychange", () => { if (document.hidden && L.livro) { sincronizar(); if (relogio) guardarJa(); } });

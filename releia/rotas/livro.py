@@ -104,6 +104,11 @@ class OpcoesPdf(BaseModel):
     abrir_na_direita: bool = True
 
 
+@rotas.get("/exemplo/capa")
+def api_exemplo_capa():
+    return Response(exemplo.CAPA.read_bytes(), media_type="image/png")
+
+
 @rotas.get("/exemplo")
 def api_exemplo():
     return Response(exemplo.criar(), media_type=TIPOS["epub"])

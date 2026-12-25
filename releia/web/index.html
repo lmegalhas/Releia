@@ -3,56 +3,65 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<meta name="theme-color" content="#17352b">
+<meta name="theme-color" content="#f9fbfd">
 <title>Releia</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='3' width='22' height='26' rx='2' fill='%2317352b'/%3E%3Cpath d='M17 3h6v14l-3-3-3 3z' fill='%23d9512c'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='7' y='4' width='26' height='32' rx='4' fill='%231f4fbf'/%3E%3Cpath d='M20 4h8v18l-4-4-4 4z' fill='%23ff7a59'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/web/estilo.css">
 </head>
 <body>
 
 <div id="inicio">
-  <header class="linha"><span class="marca">releia</span><button type="button" class="discreto" data-ajustes>Ajustes</button></header>
+  <header class="topo">
+    <span class="casa"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#releia"/></svg></span><span class="marca">Releia</span>
+    <label class="procura"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#search"/></svg><input type="search" id="achar-livro" placeholder="Procurar nos seus livros" aria-label="Procurar nos seus livros" autocomplete="off"></label>
+    <button type="button" class="icone" data-ajustes title="Ajustes" aria-label="Ajustes"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#settings"/></svg></button>
+  </header>
   <main>
-    <form class="livro" id="soltar-form">
-      <div class="folha esquerda">
-        <h1>Todo livro merece uma segunda leitura.</h1>
+    <form class="faixa" id="soltar-form">
+      <div class="miolo">
+        <h1>Começar um livro</h1>
+        <div class="modelos">
+          <button type="button" class="modelo" id="novo"><span class="quadro"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#add"/></svg></span><strong>Em branco</strong></button>
+          <label class="modelo" id="soltar">
+            <input type="file" id="arquivo" accept=".epub,.docx,.txt,.md,.releia,application/epub+zip">
+            <span class="quadro"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#upload_file"/></svg></span><strong id="soltar-titulo">Abrir arquivo</strong><small>EPUB, Word, texto ou .releia, até 100 MB</small>
+          </label>
+          <button type="button" class="modelo" id="do-drive"><span class="quadro"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#add_to_drive"/></svg></span><strong>Do Google Drive</strong></button>
+          <button type="button" class="modelo" id="exemplo"><span class="quadro"><img src="/api/exemplo/capa" alt=""></span><strong>Livro de exemplo</strong></button>
+        </div>
         <p>O Releia conserta o arquivo, revisa em camadas e mostra cada sugestão na página. O texto é seu: nada muda sem você aceitar.</p>
+        <p class="sem-chave" id="sem-chave" hidden>A revisão básica funciona de graça. Para a IA ler o livro e conversar, <button type="button" class="discreto" data-ajustes>ligue a IA</button>.</p>
+        <p class="erro" id="erro-inicio" role="alert" hidden></p>
       </div>
-      <label class="folha direita soltar" id="soltar">
-        <input type="file" id="arquivo" accept=".epub,.docx,.txt,.md,.releia,application/epub+zip">
-        <span class="fita" aria-hidden="true"></span>
-        <strong id="soltar-titulo">Solte seu livro aqui</strong>
-        <span>ou toque para escolher um EPUB, Word, texto ou projeto .releia de até 100 MB</span>
-      </label>
-      <span class="virando" aria-hidden="true"></span>
     </form>
-    <p class="erro" id="erro-inicio" role="alert" hidden></p>
-    <div class="comecar">
-      <button type="button" class="botao" id="novo">Escrever um livro novo</button>
-      <button type="button" class="botao vazado" id="do-drive">Abrir do Google Drive</button>
-      <button type="button" class="botao vazado" id="exemplo">Abrir um livro de exemplo</button>
-    </div>
-    <p class="sem-chave" id="sem-chave" hidden>A revisão básica funciona de graça. Para a IA ler o livro e conversar, <button type="button" class="discreto" data-ajustes>ligue a IA</button>.</p>
-    <section id="guardados" hidden>
-      <h2>Na sua estante</h2>
+    <section class="miolo" id="guardados">
+      <h2>Livros recentes</h2>
       <div class="estante" id="estante"></div>
-      <p>Os livros ficam guardados só neste navegador. Para ter uma cópia, abra o livro e baixe o projeto em Publicar.</p>
+      <p id="estante-vazia"></p>
     </section>
   </main>
+  <div class="solte" aria-hidden="true">Solte o livro para abrir</div>
 </div>
 
 <div id="editor" hidden data-vista="pagina">
   <header class="topo">
-    <button type="button" class="marca" id="voltar" title="Voltar para a estante">releia</button>
-    <div class="nome"><strong id="titulo"></strong><span id="estado" role="status"></span></div>
-    <button type="button" class="discreto" id="versoes">Versões</button>
-    <button type="button" class="discreto" data-ajustes>Ajustes</button>
-    <button type="button" class="botao" id="publicar">Publicar</button>
+    <button type="button" class="casa" id="voltar" title="Voltar para os seus livros" aria-label="Voltar para os seus livros"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#releia"/></svg></button>
+    <div class="nome">
+      <div class="titulo"><input id="titulo" aria-label="Título do livro" maxlength="300" autocomplete="off" spellcheck="false"><span id="estado" role="status"></span></div>
+      <div class="menus" id="menus" role="menubar" aria-label="Menus"></div>
+    </div>
+    <button type="button" class="icone" id="versoes" title="Versões do livro" aria-label="Versões do livro"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#history"/></svg></button>
+    <button type="button" class="icone" data-ajustes title="Ajustes" aria-label="Ajustes"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#settings"/></svg></button>
+    <button type="button" class="botao publicar" id="publicar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#publish"/></svg>Publicar</button>
   </header>
 
   <div class="ferramentas" id="ferramentas" role="toolbar" aria-label="Formatação">
-    <button type="button" data-f="desfazer" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 20 20"><path d="M7 4 3 8l4 4M3 8h8a5 5 0 0 1 0 10H8"/></svg></button>
-    <button type="button" data-f="refazer" title="Refazer (Ctrl+Y)"><svg viewBox="0 0 20 20"><path d="m13 4 4 4-4 4M17 8H9a5 5 0 0 0 0 10h3"/></svg></button>
+    <button type="button" data-f="desfazer" title="Desfazer (Ctrl+Z)"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#undo"/></svg></button>
+    <button type="button" data-f="refazer" title="Refazer (Ctrl+Y)"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#redo"/></svg></button>
+    <i></i>
+    <button type="button" data-f="menor" title="Diminuir o zoom"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#zoom_out"/></svg></button>
+    <output id="zoom" title="Zoom da página">100%</output>
+    <button type="button" data-f="maior" title="Aumentar o zoom"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#zoom_in"/></svg></button>
     <i></i>
     <select id="tipo" aria-label="Tipo do parágrafo">
       <option value="p">Parágrafo</option><option value="h1">Título</option><option value="h2">Subtítulo</option>
@@ -62,37 +71,38 @@
     <button type="button" data-m="b" title="Negrito (Ctrl+B)"><b>N</b></button>
     <button type="button" data-m="i" title="Itálico (Ctrl+I)"><em>I</em></button>
     <button type="button" data-m="u" title="Sublinhado (Ctrl+U)"><u>S</u></button>
-    <button type="button" data-m="s" title="Riscado"><s>R</s></button>
-    <button type="button" data-m="sup" title="Sobrescrito"><span>x<sup>2</sup></span></button>
-    <button type="button" data-m="sub" title="Subscrito"><span>x<sub>2</sub></span></button>
-    <button type="button" data-f="link" title="Link (Ctrl+K)"><svg viewBox="0 0 20 20"><path d="M8 12a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M12 8a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/></svg></button>
-    <button type="button" data-f="limpar" title="Limpar formatação"><svg viewBox="0 0 20 20"><path d="M5 4h10M10 4 8 16M12 12l5 5M17 12l-5 5"/></svg></button>
+    <button type="button" data-m="s" title="Riscado"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#strikethrough_s"/></svg></button>
+    <button type="button" data-m="sup" title="Sobrescrito"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#superscript"/></svg></button>
+    <button type="button" data-m="sub" title="Subscrito"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#subscript"/></svg></button>
     <i></i>
-    <button type="button" data-a="left" title="Alinhar à esquerda"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 8h9M3 12h14M3 16h9"/></svg></button>
-    <button type="button" data-a="center" title="Centralizar"><svg viewBox="0 0 20 20"><path d="M3 4h14M6 8h8M3 12h14M6 16h8"/></svg></button>
-    <button type="button" data-a="right" title="Alinhar à direita"><svg viewBox="0 0 20 20"><path d="M3 4h14M8 8h9M3 12h14M8 16h9"/></svg></button>
-    <button type="button" data-a="justify" title="Justificar"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 8h14M3 12h14M3 16h14"/></svg></button>
+    <button type="button" data-f="link" title="Link (Ctrl+K)"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#link"/></svg></button>
+    <button type="button" data-f="imagem" title="Inserir imagem"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#image"/></svg></button>
+    <button type="button" data-f="separador" title="Separador de cena"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#more_horiz"/></svg></button>
     <i></i>
-    <button type="button" data-l="ul" title="Lista"><svg viewBox="0 0 20 20"><path d="M8 5h9M8 10h9M8 15h9M3.5 5h.1M3.5 10h.1M3.5 15h.1"/></svg></button>
-    <button type="button" data-l="ol" title="Lista numerada"><svg viewBox="0 0 20 20"><path d="M9 5h8M9 10h8M9 15h8M3 4l1.5-1v4M3 12.500c0-2 3-1.500 2.500.2L3 16h3"/></svg></button>
-    <button type="button" data-f="imagem" title="Inserir imagem"><svg viewBox="0 0 20 20"><path d="M3 4h14v12H3zM3 14l4-4 3 3 3-4 4 4M7 7.500h.1"/></svg></button>
-    <button type="button" data-f="separador" title="Separador de cena"><svg viewBox="0 0 20 20"><path d="M5 10h.1M10 10h.1M15 10h.1"/></svg></button>
+    <button type="button" data-a="left" title="Alinhar à esquerda"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_align_left"/></svg></button>
+    <button type="button" data-a="center" title="Centralizar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_align_center"/></svg></button>
+    <button type="button" data-a="right" title="Alinhar à direita"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_align_right"/></svg></button>
+    <button type="button" data-a="justify" title="Justificar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_align_justify"/></svg></button>
     <i></i>
-    <button type="button" data-f="menor" title="Diminuir a letra na tela">A−</button>
-    <button type="button" data-f="maior" title="Aumentar a letra na tela">A+</button>
-    <button type="button" data-f="marcas" title="Mostrar as sugestões na página" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="M3 6h14M3 10h5M12 10h5M3 14h8M8.500 8.500l3 3M11.500 8.500l-3 3"/></svg></button>
-    <button type="button" data-f="foco" title="Só a página" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+    <button type="button" data-l="ul" title="Lista"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_list_bulleted"/></svg></button>
+    <button type="button" data-l="ol" title="Lista numerada"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_list_numbered"/></svg></button>
+    <button type="button" data-f="limpar" title="Limpar formatação"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#format_clear"/></svg></button>
+    <span class="vao"></span>
+    <button type="button" class="com-nome" data-f="marcas" title="Mostrar as sugestões na página" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#visibility"/></svg><span>Sugestões</span></button>
+    <button type="button" data-f="foco" aria-pressed="false" title="Só a página"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#fullscreen"/></svg></button>
   </div>
 
   <nav class="lateral" id="lateral" aria-label="Capítulos">
-    <button type="button" class="capa" id="capa" title="Trocar a capa"></button>
-    <button type="button" class="discreto" id="ficha">Ficha do livro</button>
+    <div class="linha cabeca"><h2>Capítulos</h2>
+      <button type="button" class="icone" id="capitulo-novo" title="Novo capítulo" aria-label="Novo capítulo"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#add"/></svg></button>
+      <button type="button" class="icone" id="fechar-lateral" title="Esconder os capítulos" aria-label="Esconder os capítulos"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#left_panel_close"/></svg></button></div>
+    <div class="sobre"><button type="button" class="capa" id="capa" title="Trocar a capa" aria-label="Trocar a capa"></button><button type="button" class="tomo" id="ficha"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#description"/></svg>Ficha do livro</button></div>
     <ol class="pilha" id="pilha"></ol>
-    <button type="button" class="botao vazado" id="capitulo-novo">Novo capítulo</button>
     <p id="contagem"></p>
   </nav>
 
   <main class="mesa" id="mesa">
+    <button type="button" class="icone" id="abrir-lateral" title="Mostrar os capítulos" aria-label="Mostrar os capítulos" hidden><svg class="i" aria-hidden="true"><use href="/web/icones.svg#left_panel_open"/></svg></button>
     <div class="folha-aberta" id="folha">
       <p class="legenda" id="legenda" hidden>Texto preto é seu. <del>Riscado</del> e <ins>verde</ins> é sugestão, fora do livro até você aceitar.</p>
       <article class="papel" id="papel" spellcheck="true"></article>
@@ -100,30 +110,24 @@
       <section class="balao" id="balao" aria-label="Nota da revisão" hidden></section>
     </div>
     <div class="passar">
-      <button type="button" class="discreto" id="anterior">Capítulo anterior</button>
-      <button type="button" class="discreto" id="proximo">Próximo capítulo</button>
+      <button type="button" class="botao claro" id="anterior"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#arrow_back"/></svg>Capítulo anterior</button>
+      <button type="button" class="botao claro" id="proximo">Próximo capítulo<svg class="i" aria-hidden="true"><use href="/web/icones.svg#arrow_forward"/></svg></button>
     </div>
   </main>
 
-  <aside class="painel" id="painel">
-    <div class="abas" role="tablist">
-      <button type="button" role="tab" data-aba="revisao" aria-controls="revisao">Revisão</button>
-      <button type="button" role="tab" data-aba="chat" aria-controls="chat">Chat</button>
-      <button type="button" role="tab" data-aba="biblia" aria-controls="biblia">Bíblia</button>
-      <button type="button" role="tab" data-aba="busca" aria-controls="busca">Buscar</button>
-    </div>
-
+  <aside class="painel" id="painel" aria-labelledby="painel-titulo">
+    <div class="linha cabeca"><h2 id="painel-titulo"></h2><button type="button" class="icone" id="fechar-painel" title="Fechar o painel" aria-label="Fechar o painel"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#close"/></svg></button></div>
     <section id="revisao" role="tabpanel" aria-label="Revisão">
       <div class="revisores">
         <fieldset class="camadas"><legend>Camadas da revisão</legend><div id="camadas"></div></fieldset>
         <label id="norma-linha" hidden>Padrão das referências<select id="norma"></select></label>
         <fieldset class="escopo"><legend class="so-leitor">Onde revisar</legend>
-          <label class="opcao"><input type="radio" name="escopo" value="livro"> Livro todo</label>
-          <label class="opcao"><input type="radio" name="escopo" value="capitulo"> Este capítulo</label>
+          <label class="opcao"><input type="radio" name="escopo" value="livro"> <svg class="i" aria-hidden="true"><use href="/web/icones.svg#menu_book"/></svg>Livro todo</label>
+          <label class="opcao"><input type="radio" name="escopo" value="capitulo"> <svg class="i" aria-hidden="true"><use href="/web/icones.svg#article"/></svg>Este capítulo</label>
         </fieldset>
         <div class="escolha">
-          <button type="button" class="botao escuro" id="sem-ia">Revisar sem IA</button>
-          <button type="button" class="botao claro" id="com-ia">Revisar com IA</button>
+          <button type="button" class="botao escuro" id="sem-ia"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#spellcheck"/></svg>Revisar sem IA</button>
+          <button type="button" class="botao claro" id="com-ia"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#neurology"/></svg>Revisar com IA</button>
         </div>
         <progress id="progresso" hidden></progress>
         <p id="situacao" role="status"></p>
@@ -142,7 +146,7 @@
         <textarea id="pedido" rows="3" maxlength="6000" aria-label="Pergunte ou peça uma mudança" placeholder="Pergunte ou peça uma mudança"></textarea>
         <div class="linha">
           <select id="modelo" aria-label="Modelo de IA"></select>
-          <button class="botao escuro" id="enviar">Enviar</button>
+          <button class="botao escuro" id="enviar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#send"/></svg>Enviar</button>
         </div>
         <small id="gasto"></small>
       </form>
@@ -152,8 +156,8 @@
       <div class="revisores">
         <p>Quem é quem, onde, quando e com que nome. A revisão compara cada capítulo com o que está aqui.</p>
         <div class="escolha">
-          <button type="button" class="botao escuro" id="levantar">Levantar nomes e datas</button>
-          <button type="button" class="botao claro" id="ficha-nova">Nova ficha</button>
+          <button type="button" class="botao escuro" id="levantar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#person_search"/></svg>Levantar nomes e datas</button>
+          <button type="button" class="botao claro" id="ficha-nova"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#note_add"/></svg>Nova ficha</button>
         </div>
         <label>Procurar na bíblia<input type="search" id="filtro-biblia" autocomplete="off"></label>
       </div>
@@ -164,26 +168,34 @@
       <form id="buscar">
         <label>Buscar no livro<input id="procurado" type="search" autocomplete="off"></label>
         <label>Trocar por<input id="troca" autocomplete="off"></label>
-        <label class="opcao"><input type="checkbox" id="maiusculas"> Diferenciar maiúsculas</label>
-        <label class="opcao"><input type="checkbox" id="inteira"> Só palavras inteiras</label>
-        <div class="linha"><span id="achados" role="status"></span><button type="button" class="botao escuro" id="trocar-todos" disabled>Trocar todos</button></div>
+        <label class="opcao"><input type="checkbox" id="maiusculas"> <svg class="i" aria-hidden="true"><use href="/web/icones.svg#match_case"/></svg>Diferenciar maiúsculas</label>
+        <label class="opcao"><input type="checkbox" id="inteira"> <svg class="i" aria-hidden="true"><use href="/web/icones.svg#match_word"/></svg>Só palavras inteiras</label>
+        <div class="linha"><span id="achados" role="status"></span><button type="button" class="botao escuro" id="trocar-todos" disabled><svg class="i" aria-hidden="true"><use href="/web/icones.svg#find_replace"/></svg>Trocar todos</button></div>
       </form>
       <div id="resultados"></div>
     </section>
   </aside>
 
+  <div class="trilho" role="tablist" aria-orientation="vertical" aria-label="Painéis">
+    <button type="button" role="tab" data-aba="revisao" aria-controls="revisao"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#spellcheck"/></svg><span>Revisão</span></button>
+    <button type="button" role="tab" data-aba="chat" aria-controls="chat"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#chat"/></svg><span>Chat</span></button>
+    <button type="button" role="tab" data-aba="biblia" aria-controls="biblia"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#menu_book"/></svg><span>Bíblia</span></button>
+    <button type="button" role="tab" data-aba="busca" aria-controls="busca"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#search"/></svg><span>Buscar</span></button>
+  </div>
+
   <nav class="vistas" aria-label="Áreas do editor">
-    <button type="button" data-vista="lateral">Capítulos</button>
-    <button type="button" data-vista="pagina">Página</button>
-    <button type="button" data-vista="painel">Revisão e chat</button>
+    <button type="button" data-vista="lateral"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#toc"/></svg>Capítulos</button>
+    <button type="button" data-vista="pagina"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#article"/></svg>Página</button>
+    <button type="button" data-vista="painel"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#chat"/></svg>Revisão e chat</button>
   </nav>
 </div>
 
 <div class="flutuante" id="flutuante" hidden>
   <button type="button" data-m="b" title="Negrito"><b>N</b></button>
   <button type="button" data-m="i" title="Itálico"><em>I</em></button>
-  <button type="button" data-f="perguntar">Pedir à IA</button>
+  <button type="button" data-f="perguntar"><svg class="i" aria-hidden="true"><use href="/web/icones.svg#chat"/></svg>Pedir à IA</button>
 </div>
+<div class="menu" id="menu" role="menu" popover="manual"></div>
 <dialog id="janela"></dialog>
 <dialog id="dialogo"></dialog>
 <div id="recado" popover="manual" role="alert"></div>

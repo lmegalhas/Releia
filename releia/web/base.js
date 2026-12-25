@@ -15,10 +15,30 @@ export function criar(tag, classe, texto) {
   if (texto != null) el.textContent = texto;
   return el;
 }
-export function botao(texto, acao, classe = "discreto") {
+export function botao(texto, acao, classe = "discreto", nomeDoIcone) {
   const b = criar("button", classe, texto);
   b.type = "button";
   b.onclick = acao;
+  return nomeDoIcone ? rotular(b, nomeDoIcone, texto) : b;
+}
+export function rotular(el, nomeDoIcone, texto) {
+  el.replaceChildren(icone(nomeDoIcone), texto);
+  return el;
+}
+const SVG = "http://www.w3.org/2000/svg";
+export function icone(nome) {
+  const s = document.createElementNS(SVG, "svg"), u = document.createElementNS(SVG, "use");
+  s.setAttribute("class", "i");
+  s.setAttribute("aria-hidden", "true");
+  u.setAttribute("href", `/web/icones.svg#${nome}`);
+  s.append(u);
+  return s;
+}
+export function botaoIcone(nome, rotulo, acao, classe = "icone") {
+  const b = botao("", acao, classe);
+  b.append(icone(nome));
+  b.title = rotulo;
+  b.setAttribute("aria-label", rotulo);
   return b;
 }
 export function com(el, ...filhos) {
@@ -60,8 +80,7 @@ function recado(texto, classe, acao) {
   r.className = classe;
   r.replaceChildren(criar("span", "", texto));
   if (acao) r.append(botao(acao[0], () => { recado(""); acao[1](); }));
-  r.append(com(botao("×", () => recado(""), "fechar")));
-  r.lastChild.setAttribute("aria-label", "Fechar aviso");
+  r.append(botaoIcone("close", "Fechar aviso", () => recado(""), "icone fechar"));
   r.showPopover?.();
   if (!classe) somem = setTimeout(() => recado(""), acao ? 9000 : 5000);
 }
@@ -122,7 +141,7 @@ export const avisoDeEnvio = () => modeloAtual()?.provedor === "claude" ? "O que 
 
 /* ---------- preferências deste navegador ---------- */
 
-export const preferencias = {camadas: ["ortografia", "sintaxe", "semantica", "consistencia"], norma: "abnt", marcas: true, modelo: "", letra: 19, escopo: "livro"};
+export const preferencias = {camadas: ["ortografia", "sintaxe", "semantica", "consistencia"], norma: "abnt", marcas: true, modelo: "", letra: 19, escopo: "livro", painel: true, lateral: true};
 try { Object.assign(preferencias, JSON.parse(localStorage.getItem("releia"))); } catch { /* usa o padrão */ }
 export function preferir(nome, valor) {
   preferencias[nome] = valor;
@@ -152,6 +171,9 @@ export function campo(c) {
   return l;
 }
 
+const ICONES = {Criar: "add", Apagar: "delete", Tirar: "delete", "Apagar o acesso": "delete", "Apagar ficha": "delete", "Tirar link": "delete", "Criar senha": "lock", Entrar: "lock_open",
+  Continuar: "arrow_forward", "Abrir o Google": "login", Trocar: "key", "Mudar limites": "tune", "Começar": "neurology", "Aceitar todas": "done_all", "Começar a escrever": "edit",
+  Guardar: "bookmark_add", Salvar: "save", "Esqueci a senha": "help"};
 // Pergunta curta. Devolve os campos, ou null se a pessoa desistir. Com `tentar`, a janela só
 // fecha quando ele der certo; o erro aparece dentro dela.
 export function perguntar(titulo, campos, confirmar, {outra, tentar} = {}) {
@@ -159,8 +181,8 @@ export function perguntar(titulo, campos, confirmar, {outra, tentar} = {}) {
   falha.hidden = true;
   falha.setAttribute("role", "alert");
   f.append(criar("h2", "", titulo), ...campos.map(c => c.texto ? criar("p", "", c.texto) : c.no || campo(c)), falha);
-  const linha = criar("div", "linha fim"), ok = criar("button", "botao escuro", confirmar);
-  if (outra) linha.append(botao(outra, () => fim({outra: true}), "discreto lado"));
+  const linha = criar("div", "linha fim"), ok = rotular(criar("button", "botao escuro"), ICONES[confirmar] || "check", confirmar);
+  if (outra) linha.append(botao(outra, () => fim({outra: true}), "discreto lado", ICONES[outra]));
   linha.append(botao("Cancelar", () => fim(null)), ok);
   f.append(linha);
   d.replaceChildren(f);
@@ -192,8 +214,7 @@ export function janela(titulo, montar, {classe = ""} = {}) {
     viva: () => aberta === esta && d.open,
     redesenhar() {
       if (aberta !== esta) return;
-      const topo = d.scrollTop, x = botao("×", () => d.close(), "fechar");
-      x.setAttribute("aria-label", "Fechar");
+      const topo = d.scrollTop, x = botaoIcone("close", "Fechar", () => d.close(), "icone fechar");
       d.replaceChildren(com(criar("header"), criar("h2", "", titulo), x), com(criar("div", "corpo"), montar(esta)));
       d.scrollTop = topo;
     },

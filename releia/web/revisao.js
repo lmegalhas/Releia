@@ -1,8 +1,8 @@
 // Aba Revisão: escolhe as camadas, roda uma ou todas, e lista o que ficou para o autor decidir.
 
-import {$, avisoDeEnvio, botao, com, criar, dolares, erro, mandar, modeloAtual, ouvir, perguntar, plural, preferencias, preferir, servidor} from "./base.js";
+import {$, avisoDeEnvio, botao, com, criar, dolares, erro, icone, mandar, modeloAtual, ouvir, perguntar, plural, preferencias, preferir, rotular, servidor} from "./base.js";
 import {L, assinar, dispensarAviso, mudou, nomeDoCapitulo, pagina, palavras, paraIA, resolverAviso, sincronizar} from "./livro.js";
-import {abertas, aceitar, botoes, descrever, etiqueta, fotografarLugares, juntarBlocos, ligados, mostrarLugar, nomeDaCamada, receberNotas, temTroca, verNota} from "./notas.js";
+import {abertas, aceitar, botoes, descrever, etiqueta, fotografarLugares, iconeDaCamada, juntarBlocos, ligados, mostrarLugar, nomeDaCamada, receberNotas, temTroca, verNota} from "./notas.js";
 import {receberBiblia, receberFontes, resumo} from "./biblia.js";
 import {falarComIA} from "./chat.js";
 import {fecharRodada} from "./versoes.js";
@@ -77,7 +77,7 @@ async function comIA() {
   const lista = r.pular ? faltam : ps, controle = trabalho = new AbortController(), gastoAntes = L.gasto, tinha = new Set(L.notas.map(n => n.id));
   const barra = $("progresso"), pedidos = lista.reduce((s, p) => s + partes(p).length, 0);
   let feitos = 0, falha = null, andamento = "";
-  $("com-ia").textContent = "Parar";
+  rotular($("com-ia"), "stop", "Parar");
   barra.hidden = false;
   barra.max = pedidos;
   const mostrar = passo => situacao(`${andamento} ${passo ? passo + "…" : ""} Até agora, ${dolares(L.gasto - gastoAntes)}.`);
@@ -107,7 +107,7 @@ async function comIA() {
   } catch (e) { falha = e; }
   if (minha !== L.sessao) return;
   trabalho = null;
-  $("com-ia").textContent = "Revisar com IA";
+  rotular($("com-ia"), "neurology", "Revisar com IA");
   barra.hidden = true;
   const n = L.notas.filter(x => !tinha.has(x.id)).length, resumoFinal = `${plural(n, "nota nova", "notas novas")}. Preço estimado: ${dolares(L.gasto - gastoAntes)}.`;
   situacao(falha ? (falha.name === "AbortError" ? "Parei. " : "Parei por causa de um erro. ") + resumoFinal : "Revisão pronta. " + resumoFinal);
@@ -129,7 +129,7 @@ function desenharCamadas(notas) {
       preferir("camadas", servidor.camadas.map(x => x.id).filter(x => x === c.id ? i.checked : preferencias.camadas.includes(x)));
       $("norma-linha").hidden = !preferencias.camadas.includes("fatos");
     };
-    return com(l, i, com(criar("span"), criar("strong", "", c.nome), criar("small", "", c.descricao + (c.ia ? "" : " Não precisa de IA."))), n > 0 && criar("b", "conta", n));
+    return com(l, i, com(criar("span"), com(criar("strong"), iconeDaCamada(c.id), c.nome), criar("small", "", c.descricao + (c.ia ? "" : " Não precisa de IA."))), n > 0 && criar("b", "conta", n));
   }));
   $("norma-linha").hidden = !preferencias.camadas.includes("fatos");
   if (!$("norma").options.length) $("norma").append(...Object.entries(servidor.normas).map(([v, t]) => new Option(t, v)));
@@ -137,7 +137,7 @@ function desenharCamadas(notas) {
 }
 
 const cartaoNota = n => () => {
-  const c = criar("div", "cartao nota"), b = botao("Ver no texto", () => verNota(n));
+  const c = criar("div", "cartao nota"), b = botao("Ver no texto", () => verNota(n), "discreto", "my_location");
   c.dataset.modulo = n.modulo;
   c.dataset.id = n.id;
   const e = botoes(n);
@@ -146,22 +146,28 @@ const cartaoNota = n => () => {
 };
 const cartaoAviso = o => () => {
   const c = criar("div", "cartao " + (o.corrigido ? "" : "conferir")), e = criar("div", "escolha");
-  com(c, criar("b", "", o.corrigido ? "Consertado no arquivo" : "Para conferir no arquivo"), criar("p", "", o.mensagem));
+  com(c, com(criar("b"), icone(o.corrigido ? "verified" : "warning"), o.corrigido ? "Consertado no arquivo" : "Para conferir no arquivo"), criar("p", "", o.mensagem));
   if (o.tipo === "paragrafo" && !o.corrigido) e.append(botao("Unir", () => {
     sincronizar();
     const op = juntarBlocos(o.arquivo, o.bloco);
     if (op) resolverAviso(op, o);
     mudou();
-  }, "discreto sim"));
-  if (!o.corrigido) e.append(botao("Está certo assim", () => { dispensarAviso(o); mudou(); }, "discreto nao"));
-  if (o.bloco != null) e.append(botao("Ver no texto", () => mostrarLugar(o.arquivo, o.bloco)));
+  }, "discreto sim", "check"));
+  if (!o.corrigido) e.append(botao("Está certo assim", () => { dispensarAviso(o); mudou(); }, "discreto nao", "close"));
+  if (o.bloco != null) e.append(botao("Ver no texto", () => mostrarLugar(o.arquivo, o.bloco), "discreto", "my_location"));
   return com(c, e.children.length && e);
 };
 
 export function desenharRevisao() {
   if (!L.livro) return;
   const notas = abertas(), avisos = L.livro.ocorrencias, pendentes = notas.length + avisos.filter(o => !o.corrigido).length;
-  document.querySelector("[data-aba=revisao]").textContent = pendentes ? `Revisão (${pendentes})` : "Revisão";
+  const aba = document.querySelector("[data-aba=revisao]");
+  aba.querySelector(".tem")?.remove();
+  if (pendentes) {
+    const m = criar("b", "tem", pendentes > 99 ? "99+" : pendentes);
+    m.setAttribute("aria-label", plural(pendentes, "nota", "notas"));
+    aba.append(m);
+  }
   desenharCamadas(notas);
   for (const r of document.querySelectorAll("[name=escopo]")) r.checked = r.value === preferencias.escopo;
 
@@ -174,7 +180,7 @@ export function desenharRevisao() {
   const visiveis = notas.filter(n => !filtro || n.modulo === filtro), trocas = visiveis.filter(temTroca);
   $("lista-topo").hidden = !notas.length && !avisos.length;
   $("aceitar-todas").hidden = trocas.length < 2;
-  $("aceitar-todas").textContent = `Aceitar as ${trocas.length} sugestões`;
+  rotular($("aceitar-todas"), "done_all", `Aceitar as ${trocas.length} sugestões`);
   $("aceitar-todas").onclick = async () => {
     if (await perguntar("Aceitar todas", [{texto: `${trocas.length} sugestões${filtro ? ` de ${nomeDaCamada(filtro)}` : ""} entram no texto de uma vez. O Releia guarda uma versão antes, e dá para desfazer.`}], "Aceitar todas")) {
       await aceitar(trocas);
@@ -213,5 +219,5 @@ ouvir("fechou", () => {
   limite = 60;
   situacao("");
   $("progresso").hidden = true;
-  $("com-ia").textContent = "Revisar com IA";
+  rotular($("com-ia"), "neurology", "Revisar com IA");
 });

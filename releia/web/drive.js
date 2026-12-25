@@ -1,6 +1,6 @@
 // Google Drive: senha, conta, abrir e salvar. As regras de verdade ficam no servidor; aqui é só a conversa.
 
-import {avisar, botao, campo, com, criar, emitir, erro, formulario, janela, mandar, nomeDe, pedir, perguntar, plural} from "./base.js";
+import {avisar, botao, campo, com, criar, emitir, erro, formulario, janela, mandar, nomeDe, pedir, perguntar, plural, rotular} from "./base.js";
 import {L, guardarLogo} from "./livro.js";
 
 let estado = null;
@@ -100,7 +100,7 @@ export async function abrirDoDrive(abrir) {
       const l = com(criar("ul", "arquivos"), lista.map(f => com(criar("li"), botao(f.nome, async () => {
         j.fechar();
         try { await baixar(f.id); } catch (e) { erro(e.message); }
-      }, ""))));
+      }, "", "description"))));
       return [criar("p", "", "Escolha um arquivo na janela do próprio Google. O resto do seu Drive continua fechado para o Releia."),
         botao("Escolher no Google Drive", async () => {
           try {
@@ -108,7 +108,7 @@ export async function abrirDoDrive(abrir) {
             if (ids?.length) await baixar(ids[0]);
             else if (ids) avisar("Nenhum arquivo foi escolhido.");
           } catch (e) { erro(e.message); }
-        }, "botao escuro"),
+        }, "botao escuro", "add_to_drive"),
         lista.length ? criar("h3", "", "Já liberados para o Releia") : null, l].filter(Boolean);
     });
   } catch (e) { erro(e.message); }
@@ -129,10 +129,10 @@ export function painelDoDrive(j) {
   if (!e) return [criar("p", "motivo", "Carregando…")];
   if (!e.aberto) return [
     criar("p", "", e.criado ? "O acesso está trancado." : "Abra livros do seu Drive e salve os arquivos prontos lá. O acesso fica trancado por uma senha sua, com limites que você define."),
-    botao(e.criado ? "Destrancar" : "Começar", () => refazer(entrar), "botao escuro")];
+    botao(e.criado ? "Destrancar" : "Começar", () => refazer(entrar), "botao escuro", e.criado ? "lock_open" : "add_to_drive")];
   const l = e.limites, f = criar("form", "limites"), numero = (nome, rotulo, max) => campo({nome, rotulo, tipo: "number", min: 1, max, valor: l[nome], obrigatorio: true});
   f.append(numero("minutos", "Trancar sozinho depois de quantos minutos sem uso", 240), numero("arquivos_por_dia", "Arquivos por dia", 1000),
-    numero("mb_por_arquivo", "Tamanho máximo de cada arquivo, em MB", 100), criar("button", "botao claro", "Mudar limites"));
+    numero("mb_por_arquivo", "Tamanho máximo de cada arquivo, em MB", 100), rotular(criar("button", "botao claro"), "tune", "Mudar limites"));
   f.onsubmit = ev => {
     ev.preventDefault();
     const d = Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, Number(v)]));
@@ -142,11 +142,11 @@ export function painelDoDrive(j) {
   return [
     criar("p", "", `${e.ligado ? "Conta ligada." : e.configurado ? "Falta entrar na conta do Google." : "Falta cadastrar o acesso no Google."} Hoje: ${plural(e.usados, "arquivo", "arquivos")} de ${l.arquivos_por_dia}.`),
     com(criar("div", "escolha"),
-      !e.configurado && botao("Cadastrar o acesso", () => refazer(configurar), "botao escuro"),
-      e.configurado && !e.ligado && botao("Entrar no Google", () => refazer(() => login(false)), "botao escuro"),
-      botao("Trancar agora", () => refazer(async () => atualizarDrive(await falar("trancar")))),
+      !e.configurado && botao("Cadastrar o acesso", () => refazer(configurar), "botao escuro", "key"),
+      e.configurado && !e.ligado && botao("Entrar no Google", () => refazer(() => login(false)), "botao escuro", "login"),
+      botao("Trancar agora", () => refazer(async () => atualizarDrive(await falar("trancar"))), "discreto", "lock"),
       botao("Trocar a senha", () => refazer(() => perguntar("Trocar a senha do Drive", [senha("senha", "Senha atual", "current-password"),
-        {...senha("nova", "Senha nova", "new-password"), minLength: 8}], "Trocar", {tentar: async d => { await atualizarDrive(await falar("trocar-senha", d)); avisar("Senha trocada."); }}))),
-      e.configurado && botao("Mudar o cadastro", () => refazer(configurar)),
-      e.ligado && botao("Desligar a conta", () => refazer(async () => atualizarDrive(await falar("desligar"))))), f];
+        {...senha("nova", "Senha nova", "new-password"), minLength: 8}], "Trocar", {tentar: async d => { await atualizarDrive(await falar("trocar-senha", d)); avisar("Senha trocada."); }})), "discreto", "key"),
+      e.configurado && botao("Mudar o cadastro", () => refazer(configurar), "discreto", "edit"),
+      e.ligado && botao("Desligar a conta", () => refazer(async () => atualizarDrive(await falar("desligar"))), "discreto", "logout")), f];
 }

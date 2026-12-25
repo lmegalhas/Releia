@@ -1,7 +1,7 @@
 // A página: desenha os blocos, cuida do cursor e transforma o que se digita em operações.
 
 import * as M from "./modelo.js";
-import {$, botao, com, criar, erro, limpar, ouvir, emitir, paraBase64, pegarArquivo, perguntar, preferencias, preferir, suave} from "./base.js";
+import {$, botao, com, criar, erro, limpar, ouvir, emitir, paraBase64, pegarArquivo, perguntar, preferencias, preferir, rotular, suave} from "./base.js";
 import {L, abrirEspaco, acrescentar, aoSincronizar, desfazer, editavel, guardarJa, mudarFicha, mudou, pagina, paragrafo, refazer, semId,
         sincronizar, textoBloco, trocar} from "./livro.js";
 
@@ -20,7 +20,7 @@ function desenharBloco(b) {
   if (b.tipo === "separador") {
     el.className = "separador fixo";
     el.contentEditable = "false";
-    return com(el, criar("b", "", "***"), com(criar("div", "acoes"), botao("Tirar separador", () => tirarBloco(el))));
+    return com(el, criar("b", "", "***"), com(criar("div", "acoes"), botao("Tirar separador", () => tirarBloco(el), "discreto", "delete")));
   }
   if (b.tipo === "codigo") { el.contentEditable = "false"; el.textContent = textoBloco(b); return el; }
   if (b.recipiente === "blockquote") el.classList.add("citacao");
@@ -82,14 +82,14 @@ function tirarBloco(el) {
 function blocoImagem(el, b) {
   el.className = "imagem fixo";
   el.contentEditable = "false";
-  const falta = () => el.prepend(criar("p", "falta", `Imagem não encontrada${b.alt ? `: ${b.alt}` : ""}`));
+  const falta = () => el.prepend(rotular(criar("p", "falta"), "broken_image", `Imagem não encontrada${b.alt ? `: ${b.alt}` : ""}`));
   const acoes = com(criar("div", "acoes"),
-    botao("Trocar imagem", () => lerImagem(dados => acrescentar({tipo: "imagem", modo: "trocar", arquivo: L.atual, bloco: indice(el), dados}))),
+    botao("Trocar imagem", () => lerImagem(dados => acrescentar({tipo: "imagem", modo: "trocar", arquivo: L.atual, bloco: indice(el), dados})), "discreto", "image"),
     botao(b.alt ? "Descrição" : "Pôr descrição", async () => {
       const r = await pedirDescricao(b.alt, "Salvar");
       if (r) acrescentar({tipo: "imagem", modo: "alt", arquivo: L.atual, bloco: indice(el), alt: r.alt});
-    }),
-    botao("Tirar", () => tirarBloco(el)));
+    }, "discreto", "subject"),
+    botao("Tirar", () => tirarBloco(el), "discreto", "delete"));
   el.append(acoes);
   if (!b.src) falta();
   else L.zip.imagem(b.src).then(u => {
@@ -131,7 +131,7 @@ ouvir("onde", o => {
 
 function desenharFicha() {
   const f = com(criar("div", "ficha"), criar("h1", "", "Ficha do livro"));
-  for (const [campo, nome] of [["title", "Título"], ["creator", "Autoria"], ["language", "Idioma"], ["publisher", "Editora"], ["description", "Descrição"]]) {
+  for (const [campo, nome, sinal] of [["title", "Título", "title"], ["creator", "Autoria", "person"], ["language", "Idioma", "translate"], ["publisher", "Editora", "import_contacts"], ["description", "Descrição", "subject"]]) {
     const i = criar(campo === "description" ? "textarea" : "input");
     i.value = L.livro.ficha[campo] || "";
     if (campo === "description") i.rows = 5;
@@ -144,7 +144,7 @@ function desenharFicha() {
       }
       if (mudarFicha(campo, v)) mudou();
     };
-    f.append(com(criar("label", "", nome), i));
+    f.append(com(rotular(criar("label"), sinal, nome), i));
   }
   papel.replaceChildren(f);
 }
@@ -580,12 +580,15 @@ export const acoes = {
     mudou();
     por(n + 2, 0);
   },
-  menor: () => zoom(-2), maior: () => zoom(2),
+  menor: () => zoom(-10), maior: () => zoom(10),
   foco() { f("foco").setAttribute("aria-pressed", $("editor").classList.toggle("foco")); emitir("marcas"); },
   marcas() { preferir("marcas", !preferencias.marcas); atualizarBarra(); emitir("marcas"); },
 };
+const CEM = 19;  // tamanho da letra, em pixels, com o zoom em 100%
 function zoom(d) {
-  preferir("letra", Math.min(31, Math.max(13, preferencias.letra + d)));
+  const p = Math.min(160, Math.max(70, Math.round(preferencias.letra / CEM * 10) * 10 + d));
+  preferir("letra", CEM * p / 100);
+  $("zoom").textContent = p + "%";
   document.documentElement.style.setProperty("--letra", preferencias.letra + "px");
 }
 zoom(0);
