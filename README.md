@@ -50,7 +50,7 @@ Na primeira vez, o Releia pede para você criar uma senha e mostra o passo a pas
 ## Privacidade
 
 - O Releia roda no seu computador. Os livros ficam guardados no navegador: limpar os dados dele apaga a estante. Baixe o projeto em Publicar para ter uma cópia.
-- A chave da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. A chave da IA fica sem criptografia, legível só pela sua conta do computador.
+- A chave da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. A chave da IA fica sem criptografia: quem usa a sua conta do computador consegue ler.
 - Só saem do computador os trechos que a IA lê, as buscas de fontes que ela faz e o que você salva no Drive.
 - Não tem login de usuários. Não coloque na internet.
 

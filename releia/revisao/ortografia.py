@@ -4,6 +4,7 @@ import re
 
 from .base import Camada, nota
 
+FALA = re.compile(r"[-–—] ?[A-ZÀ-Ý¿¡“\"]")
 REPETIDAS = "de da do das dos que e o a os as em um uma para com no na por é"
 TROCAS = {
     "derrepente": "de repente", "derepente": "de repente", "concerteza": "com certeza",
@@ -88,6 +89,9 @@ REGRAS = [
     ("Pontuação", re.compile(r",{2,}"), lambda m: ",", "Vírgula repetida.", False),
     ("Pontuação", re.compile(r"(?<![.])\.\.(?![.])"), lambda m: ".", "Ponto repetido. Se for reticências, use três.", False),
     ("Pontuação", re.compile(r"^[-–] ?(?=[A-ZÀ-Ý¿¡“\"])"), lambda m: "— ", "Fala de personagem começa com travessão.", True),
+    # Só dentro de uma fala: "— Oi - disse ela."
+    ("Pontuação", re.compile(r"(?<=\S )[-–] (?=[^\W\d_])"), lambda m: "— " if FALA.match(m.string) else m[0],
+     "Dentro da fala, quem fala também vem depois de travessão.", True),
 ]
 
 

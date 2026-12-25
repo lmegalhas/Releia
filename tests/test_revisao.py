@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import date
 
@@ -35,6 +36,9 @@ def aceitar(texto, camadas=("ortografia", "semantica"), **k):
     ("Ela foi de de carro .", "Ela foi de carro."),
     ("Derrepente choveu,mas passou.", "De repente choveu, mas passou."),
     ("- Oi, disse.", "— Oi, disse."),
+    ("- Tem alguém? - perguntou ela - Oi!", "— Tem alguém? — perguntou ela — Oi!"),
+    ("— Fui - disse.", "— Fui — disse."),
+    ("A linha norte - sul parou.", "A linha norte - sul parou."),
     ("Há dez anos atrás, a idéia tranqüila.", "Há dez anos, a ideia tranquila."),
     ("Fazem dois anos que saí..", "Faz dois anos que saí."),
     ("A excessão,, enfim.", "A exceção, enfim."),
@@ -172,7 +176,8 @@ def test_limite_de_gasto_e_chave(monkeypatch):
     assert c.post("/api/ajustes/chave", json={"chave": "errada"}).status_code == 422
     r = c.post("/api/ajustes/chave", json={"chave": " sk-ant-abc "})
     assert r.json()["ia"] is True and "sk-ant" not in r.text
-    assert (dados.pasta() / "ia.json").stat().st_mode & 0o077 == 0
+    if os.name == "posix":
+        assert (dados.pasta() / "ia.json").stat().st_mode & 0o077 == 0
     c.post("/api/ajustes/chave", json={"chave": ""})
     assert not (dados.pasta() / "ia.json").exists()
 

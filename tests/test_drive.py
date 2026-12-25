@@ -1,4 +1,5 @@
 import json
+import os
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx2 as httpx
@@ -110,7 +111,8 @@ def test_acesso_fica_cifrado_no_disco(c, monkeypatch):
     arquivo = dados.pasta() / "cofre.json"
     texto = arquivo.read_text()
     assert all(x not in texto for x in ("longo", "s3gr3do", "googleusercontent", SENHA))
-    assert arquivo.stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # no Windows, quem protege é a pasta do usuário
+        assert arquivo.stat().st_mode & 0o077 == 0
     antes = json.loads(texto)
     r = c.post("/api/drive/trocar-senha", json={"senha": SENHA, "nova": "outra senha 1"})
     assert r.json()["ligado"] and json.loads(arquivo.read_text())["sal"] != antes["sal"]
