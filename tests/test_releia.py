@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import shutil
 import zipfile
 from types import SimpleNamespace
@@ -9,13 +10,12 @@ import anthropic
 import pytest
 from fastapi.testclient import TestClient
 
-from releia import agente, exemplo
+from releia.revisao import ia
 from releia.app import app
 from releia.consertos import consertar, reparar_html
-from releia.epub import Epub, ErroEpub, gravar_xml, ler_xml
-from releia.paginas import blocos, texto_do_bloco, trocar_texto
+from releia.epub import Epub, ErroEpub
+from releia.paginas import texto_de
 
-UNIR = [{"tipo": "unir"}]
 CONTAINER = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
 
 
@@ -92,11 +92,6 @@ def test_conserta_estrutura(versao):
     assert not [o for o in consertar(saida)[1] if o["corrigido"]]
 
 
-def test_junta_paragrafos_quando_pedido():
-    c2 = Epub(consertar(quebrado(), UNIR)[0]).arquivos["OEBPS/c2.xhtml"].decode()
-    assert "<p>Ela caminhou devagar pela rua escura até que encontrou a <i>porta</i> aberta.</p>" in c2
-
-
 def test_versos_nao_sao_paragrafos_cortados():
     dados = montar({"c1.xhtml": pagina("<h1>Um</h1><p>amor é fogo que arde</p><p>sem se ver</p>"), "nav.xhtml": NAV},
                    item("c1", "c1.xhtml") + item("nav", "nav.xhtml", extra=' properties="nav"'), ["c1"])
@@ -127,10 +122,10 @@ def test_recusa_drm_e_arquivo_invalido():
 
 
 def test_api():
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     assert "Releia" in c.get("/").text
-    r = c.post("/api/consertar", files={"arquivo": ("meu livro.epub", quebrado())}, data={"operacoes": json.dumps(UNIR)})
-    assert r.status_code == 200 and r.json()["nome"] == "meu livro-releia.epub"
+    r = c.post("/api/consertar", files={"arquivo": ("meu livro.epub", quebrado())})
+    assert r.status_code == 200
     Epub(base64.b64decode(r.json()["epub"]))
     r = c.post("/api/consertar", files={"arquivo": ("x.epub", b"nada")})
     assert r.status_code == 422 and "EPUB" in r.json()["detail"]
@@ -143,67 +138,40 @@ def test_epubcheck_aprova_o_resultado(versao, tmp_path):
 
     antes, depois = tmp_path / "antes.epub", tmp_path / "depois.epub"
     antes.write_bytes(quebrado(versao))
-    depois.write_bytes(consertar(quebrado(versao), UNIR)[0])
+    depois.write_bytes(consertar(quebrado(versao))[0])
     assert not EpubCheck(str(antes)).valid
     r = EpubCheck(str(depois))
     assert r.valid, r.messages
 
 
 def test_tela_marca_o_problema_no_paragrafo_certo():
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     epub = c.get("/api/exemplo").content
-
-    def abrir(operacoes):
-        r = c.post("/api/consertar", files={"arquivo": ("e.epub", epub)}, data={"operacoes": json.dumps(operacoes)})
-        assert r.status_code == 200
-        return r.json()
-
-    d = abrir([])
-    assert d["ficha"]["title"] == "O farol da ilha torta" and d["capa"].startswith("data:image/svg+xml;base64,")
+    d = c.post("/api/consertar", files={"arquivo": ("e.epub", epub)}).json()
+    assert d["ficha"]["title"] == "O farol da ilha torta" and d["capa"].startswith("data:image/png;base64,")
     assert [p["titulo"] for p in d["paginas"]][:2] == ["A chegada", "A casa do faroleiro"]
     corte = next(o for o in d["ocorrencias"] if o["tipo"] == "paragrafo")
-    assert d["paginas"][corte["pagina"]]["blocos"][corte["bloco"]]["texto"].endswith("ela precisou")
+    assert texto_de(d["paginas"][corte["pagina"]]["blocos"][corte["bloco"]]["corridas"]).endswith("ela precisou")
     imagem = next(o for o in d["ocorrencias"] if o["mensagem"].startswith("Imagem"))
     assert d["paginas"][imagem["pagina"]]["blocos"][imagem["bloco"]]["tipo"] == "imagem"
 
-    d = abrir(UNIR)
-    corte = next(o for o in d["ocorrencias"] if o["tipo"] == "paragrafo")
-    assert corte["corrigido"]
-    assert "precisou abrir todas" in d["paginas"][corte["pagina"]]["blocos"][corte["bloco"]]["texto"]
+    # Editar, passando pela validação do servidor.
+    pagina = d["paginas"][5]
+    op = {"tipo": "trocar", "arquivo": pagina["arquivo"], "bloco": 0, "antes": pagina["blocos"][:1],
+          "depois": [pagina["blocos"][0] | {"corridas": [{"t": "O barco das sete", "m": []}]}]}
+    enviar = lambda ops: c.post("/api/consertar", files={"arquivo": ("e.epub", epub), "operacoes": ("o", json.dumps(ops))})
+    r = enviar([op, {"tipo": "ficha", "campo": "title", "valor": "Farol & mar"}])
+    livro = Epub(base64.b64decode(r.json()["epub"]))
+    assert "<h1>O barco das sete</h1>" in livro.arquivos["OEBPS/cap6.xhtml"].decode()
+    assert "O barco das sete" in livro.arquivos["OEBPS/sumario.xhtml"].decode()
+    assert "Farol &amp; mar" in livro.arquivos["OEBPS/livro.opf"].decode()
+    assert "não bate" in enviar([op, op]).json()["detail"]
+    assert enviar([{"tipo": "apagar tudo"}]).status_code == 422
     for arquivo in ("estilo.css", "tela.js", "fontes/literata.woff2"):
         assert c.get("/web/" + arquivo).status_code == 200
 
 
-def test_edicao_preserva_marcacao():
-    def editar(antes, novo):
-        a = ler_xml(pagina(f"<p>{antes}</p>").encode())
-        trocar_texto(blocos(a)[1][0], novo)
-        return gravar_xml(a).decode().split("<body>")[1].split("</body>")[0]
-
-    assert editar("Ela <i>nunca</i> foi\n lá.", "Ela nunca foi até lá!") == "<p>Ela <i>nunca</i> foi até lá!</p>"
-    assert editar("Ela <i>nunca</i> foi.", "Ela jamais foi.") == "<p>Ela <i>jamais</i> foi.</p>"
-    assert editar("um<br/>dois", "um tres") == "<p>um<br/>tres</p>"
-    assert editar("<b>a</b>", "novo começo a") == "<p><b>novo começo a</b></p>"
-    for novo in ("x", "Outra frase, bem diferente.", "Ela foi nunca foi lá"):
-        a = ler_xml(pagina('<p>Ela <i>nunca <b>mais</b></i> foi <a href="#x">lá</a>.</p>').encode())
-        el = blocos(a)[1][0]
-        trocar_texto(el, novo)
-        assert texto_do_bloco(el) == novo
-
-
-def test_operacoes_do_editor():
-    epub = exemplo.criar()
-    op = {"tipo": "texto", "arquivo": "OEBPS/cap6.xhtml", "bloco": 0, "antes": "O barco das seis", "depois": "O barco das sete"}
-    saida, _ = consertar(epub, [op, {"tipo": "ficha", "campo": "title", "valor": "Farol & mar"}, *UNIR])
-    livro = Epub(saida)
-    assert "<h1>O barco das sete</h1>" in livro.arquivos["OEBPS/cap6.xhtml"].decode()
-    assert "O barco das sete" in livro.arquivos["OEBPS/sumario.xhtml"].decode()
-    assert "Farol &amp; mar" in livro.arquivos["OEBPS/livro.opf"].decode()
-    with pytest.raises(ErroEpub, match="não bate"):
-        consertar(epub, [op | {"antes": "outra coisa"}])
-    c = TestClient(app)
-    r = c.post("/api/consertar", files={"arquivo": ("e.epub", epub)}, data={"operacoes": '[{"tipo":"apagar tudo"}]'})
-    assert r.status_code == 422
+CHAT = {"modulo": "chat", "categoria": "Pedido no chat"}
 
 
 class RunnerFalso:
@@ -214,41 +182,72 @@ class RunnerFalso:
 
     def __call__(self, **kw):
         self.pedido = kw
-        ferramentas = {f.name: f for f in kw["tools"]}
+        ferramentas = {f.name: f for f in kw["tools"] if not isinstance(f, dict)}
+        uso = SimpleNamespace(input_tokens=1000, output_tokens=100)
+        yield SimpleNamespace(stop_reason="tool_use", usage=uso, content=[
+            SimpleNamespace(type="tool_use", name=n, input=a) for n, a in self.chamadas])
         self.resultados = [ferramentas[n].call(args) for n, args in self.chamadas]
-        self.mensagem = SimpleNamespace(stop_reason=self.parada, content=[SimpleNamespace(type="text", text="Pronto.")])
-        return SimpleNamespace(until_done=lambda: self.mensagem)
+        yield SimpleNamespace(stop_reason=self.parada, usage=uso, content=[SimpleNamespace(type="text", text="Pronto.")])
 
 
-def pedir_ao_agente(monkeypatch, runner):
-    monkeypatch.setattr(agente, "criar_cliente", lambda: SimpleNamespace(
+def pedir_ao_agente(monkeypatch, runner, **extra):
+    monkeypatch.setattr(ia, "criar_cliente", lambda: SimpleNamespace(
         beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=runner))))
-    return TestClient(app).post("/api/agente", json={
-        "pedido": "Revise", "pagina": 0, "titulo": "L",
+    r = TestClient(app, base_url="http://127.0.0.1").post("/api/agente", json={
+        "pedido": "Revise", "pagina": 0, "titulo": "L", **extra,
         "paginas": [{"titulo": "Um", "blocos": [{"tipo": "titulo", "texto": "Um"}, {"tipo": "texto", "texto": "A gente fomos. Fim fim."}]},
                     {"titulo": "Dois", "blocos": [{"tipo": "texto", "texto": "Marina saiu."}]}]})
+    assert r.status_code == 200
+    return [json.loads(x) for x in r.text.splitlines()]
 
 
 def test_agente_so_aceita_sugestao_que_existe_no_texto(monkeypatch):
     base = {"pagina": 0, "bloco": 1, "motivo": "Concordância"}
     runner = RunnerFalso([
         ("buscar", {"texto": "marina"}), ("ler_pagina", {"pagina": 1}),
-        ("sugerir_edicao", base | {"trecho": "fomos", "novo": "foi"}),
-        ("sugerir_edicao", base | {"trecho": "inventado", "novo": "x"}),
-        ("sugerir_edicao", base | {"trecho": "im", "novo": "x"}),
-        ("sugerir_edicao", base | {"bloco": 99, "trecho": "a", "novo": "x"}),
+        ("trocar_trecho", base | {"trecho": "fomos", "novo": "foi"}),
+        ("trocar_trecho", base | {"trecho": "inventado", "novo": "x"}),
+        ("trocar_trecho", base | {"trecho": "im", "novo": "x"}),
+        ("trocar_trecho", base | {"bloco": 99, "trecho": "a", "novo": "x"}),
     ])
-    r = pedir_ao_agente(monkeypatch, runner)
-    assert r.status_code == 200
-    assert r.json() == {"resposta": "Pronto.", "sugestoes": [base | {"trecho": "fomos", "novo": "foi"}]}
+    ev = pedir_ao_agente(monkeypatch, runner)
+    assert [e["passo"] for e in ev if "passo" in e] == ["Procurando “marina” no livro", "Lendo “Dois”", "Preparando sugestões"]
+    assert [e["notas"] for e in ev if "notas" in e] == [[base | CHAT | {"tipo": "texto", "trecho": "fomos", "novo": "foi", "inicio": 8}]]
+    assert sum(e.get("custo", 0) for e in ev) == pytest.approx(0.0003)
+    assert ev[-1] == {"resposta": "Pronto.", "completo": True}
     assert "Marina saiu" in runner.resultados[0] and "Marina saiu" in runner.resultados[1]
     assert all(x.startswith("Erro") for x in runner.resultados[3:])
     assert "A gente fomos" in runner.pedido["messages"][-1]["content"]
 
 
+def test_conversa_so_propoe(monkeypatch):
+    runner = RunnerFalso([
+        ("trocar_no_livro", {"de": "Marina", "para": "Ana", "motivo": "Pedido"}),
+        ("inserir_paragrafos", {"pagina": 1, "depois_do_bloco": 0, "paragrafos": ["Um.", " "], "motivo": "Pedido"}),
+        ("mudar_bloco", {"pagina": 0, "bloco": 1, "acao": "titulo", "motivo": "Pedido"}),
+        ("formatar", {"pagina": 0, "bloco": 1, "trecho": "Fim", "estilo": "italico", "motivo": "Pedido"}),
+        ("mudar_ficha", {"campo": "autoria", "valor": "Eu"}),
+        ("criar_capitulo", {"depois_da_pagina": 1, "titulo": "Três", "paragrafos": ["Oi."]}),
+        ("mudar_bloco", {"pagina": 1, "bloco": 0, "acao": "juntar_com_proximo", "motivo": "x"}),
+    ])
+    s = [x for e in pedir_ao_agente(monkeypatch, runner) for x in e.get("notas", [])]
+    assert [x["tipo"] for x in s] == ["texto", "inserir", "bloco", "formatar", "ficha", "capitulo"]
+    assert s[0] == CHAT | {"tipo": "texto", "pagina": 1, "bloco": 0, "inicio": 0, "trecho": "Marina", "novo": "Ana", "motivo": "Pedido"}
+    assert s[1]["textos"] == ["Um."] and s[4]["campo"] == "creator"
+    assert runner.resultados[-1].startswith("Erro")
+
+
 def test_agente_sem_chave_explica(monkeypatch):
     def recusar(**_):
         raise anthropic.AnthropicError("sem credencial")
-    r = pedir_ao_agente(monkeypatch, recusar)
-    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
-    assert pedir_ao_agente(monkeypatch, RunnerFalso([], "refusal")).status_code == 502
+    assert "Ajustes" in pedir_ao_agente(monkeypatch, recusar)[-1]["erro"]
+    assert "recusou" in pedir_ao_agente(monkeypatch, RunnerFalso([], "refusal"))[-1]["erro"]
+
+
+def test_env_nao_passa_por_cima(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("# nota\nRELEIA_A=\"um\"\nRELEIA_B=dois\nRELEIA_C=\n")
+    monkeypatch.setenv("RELEIA_B", "antes")
+    monkeypatch.setenv("RELEIA_A", "")
+    monkeypatch.delenv("RELEIA_A")
+    ia.carregar_env(tmp_path / ".env")
+    assert os.environ["RELEIA_A"] == "um" and os.environ["RELEIA_B"] == "antes" and "RELEIA_C" not in os.environ

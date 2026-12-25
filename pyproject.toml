@@ -1,20 +1,31 @@
 [project]
 name = "releia"
-version = "0.1.0"
-description = "Revisor e consertador de ebooks"
+version = "0.2.0"
+description = "Editor de ebooks com revisão em camadas: a IA propõe, o autor decide"
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastapi", "uvicorn", "python-multipart", "lxml", "anthropic>=2"]
+dependencies = [
+    "fastapi", "uvicorn", "python-multipart", "lxml", "anthropic>=2",
+    "reportlab", "pyphen", "python-docx", "pillow",  # exportar e importar
+    "cryptography", "httpx2",  # Google Drive
+]
+
+[project.scripts]
+releia = "releia.__main__:main"
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "epubcheck"]
+dev = ["pytest", "epubcheck", "pypdf"]
+exe = ["pyinstaller"]
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["releia", "releia.web", "releia.web.fontes"]
+[tool.setuptools.packages.find]
+include = ["releia*"]
 
 [tool.setuptools.package-data]
+releia = ["*.png"]
 "releia.web" = ["*"]
 "releia.web.fontes" = ["*"]
+"releia.exportar.fontes" = ["*"]

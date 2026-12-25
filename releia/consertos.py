@@ -1,5 +1,6 @@
 """Consertos de estrutura do EPUB. Nenhum deles reescreve o texto do autor."""
 
+import base64
 import html
 import html.entities
 import posixpath
@@ -12,7 +13,8 @@ from urllib.parse import quote
 from lxml import etree
 
 from .epub import NS, TIPO_NCX, TIPO_XHTML, Epub, ErroEpub, gravar_xml, ler_xml, resolver
-from .paginas import X, blocos, limpar, texto_do_bloco, trocar_texto
+from .paginas import (LISTAS, X, ErroPagina, blocos, endereco_da_imagem, limpar, por_depois, recipiente,
+                      texto_de, texto_do_bloco, trocar, trocar_texto)
 
 OPF = "{%s}" % NS["opf"]
 DC = "{%s}" % NS["dc"]
@@ -59,15 +61,18 @@ class Consertador:
         self.manifesto()
         self.html()
         self.links()
-        for op in operacoes:
-            if op["tipo"] == "texto":
-                self.editar_texto(op)
-            elif op["tipo"] == "ficha":
-                self.editar_ficha(op)
-            else:
-                self.paragrafos(unir=True)
-        self.paragrafos(unir=False)
         self.sumario()
+        for op in operacoes:
+            try:
+                getattr(self, "op_" + op["tipo"])(op)
+            except ErroPagina as e:
+                raise ErroEpub("Uma edição não bate mais com o texto do livro. "
+                               "Desfaça a última e tente de novo.") from e
+        if operacoes:
+            # As edições podem ter consertado ou quebrado links: confere tudo de novo.
+            self.ocorrencias = [o for o in self.ocorrencias if o.corrigido or o.tipo != "link"]
+            self.links()
+        self.paragrafos()
         self.metadados()
         for caminho in self.alterados:
             self.epub.arquivos[caminho] = gravar_xml(self.arvores[caminho])
@@ -199,14 +204,14 @@ class Consertador:
 
     def aplicar_link(self, el, attr, href, origem, arquivo):
         novo, motivo = self.corrigir_href(origem, href)
-        rotulo = "Imagem" if el.tag == X + "img" else "Link"
+        imagem = el.tag == X + "img"
         if novo is None:
-            self.anotar("link", f"{rotulo} quebrado ({href}): {motivo}.", arquivo, corrigido=False, elemento=el)
+            self.anotar("link", f"{'Imagem' if imagem else 'Link'} sem destino ({href}): {motivo}.", arquivo, corrigido=False, elemento=el)
             return False
         if novo != href:
             el.set(attr, novo)
             self.alterados.add(arquivo)
-            self.anotar("link", f"{rotulo} consertado ({href}): {motivo}.", arquivo, elemento=el)
+            self.anotar("link", f"{'Imagem corrigida' if imagem else 'Link corrigido'} ({href}): {motivo}.", arquivo, elemento=el)
         return True
 
     # ---------- sumário ----------
@@ -332,46 +337,285 @@ class Consertador:
 
     # ---------- edições ----------
 
-    def editar_texto(self, op):
-        caminho = op["arquivo"]
-        arvore = self.arvores.get(caminho)
-        lista, elementos = blocos(arvore) if arvore is not None else ([], [])
-        n, novo = op["bloco"], limpar(op["depois"])
-        if (n >= len(lista) or lista[n]["tipo"] not in ("texto", "titulo")
-                or lista[n]["texto"] != limpar(op["antes"]) or not novo):
-            raise ErroEpub("Uma edição não bate mais com o texto do livro. Desfaça a última e tente de novo.")
-        trocar_texto(elementos[n], novo)
-        self.alterados.add(caminho)
+    def pagina(self, op):
+        arvore = self.arvores.get(op["arquivo"])
+        if arvore is None or op["arquivo"] not in self.epub.documentos():
+            raise ErroPagina("Página inexistente.")
+        self.alterados.add(op["arquivo"])
+        return arvore
 
-    def editar_ficha(self, op):
+    def op_trocar(self, op):
+        arvore = self.pagina(op)
+        antes, depois = op["antes"], op["depois"]
+        trocar(arvore, op["bloco"], antes, depois)
+        if antes[0]["tipo"] == "titulo" and depois and "corridas" in depois[0]:
+            velho, novo = (limpar(texto_de(b[0]["corridas"])) for b in (antes, depois))
+            if novo and velho != novo:
+                self.renomear_no_sumario(op["arquivo"], velho, novo)
+
+    def op_ficha(self, op):
         campo, valor = op["campo"], limpar(op["valor"])
-        if not valor or (campo == "language" and not IDIOMA.fullmatch(valor)):
+        if (not valor and campo in ("title", "language")) or (campo == "language" and not IDIOMA.fullmatch(valor)):
             raise ErroEpub("Um dado da ficha do livro ficou inválido.")
         meta = self.garantir_metadados()
-        existentes = [e for e in meta.findall(DC + campo)]
-        el = existentes[0] if existentes else etree.SubElement(meta, DC + campo)
-        el.text = valor
+        existentes = meta.findall(DC + campo)
+        if not valor:
+            for el in existentes:
+                meta.remove(el)
+        else:
+            el = existentes[0] if existentes else etree.SubElement(meta, DC + campo)
+            el.text = valor
         self.opf_alterado = True
 
-    # ---------- parágrafos ----------
+    # imagens
 
-    def paragrafos(self, unir):
-        for caminho in self.epub.ordem_de_leitura():
+    def guardar_imagem(self, dados64, nome="imagem"):
+        try:
+            dados = base64.b64decode(dados64, validate=True)
+        except ValueError as e:
+            raise ErroEpub("A imagem enviada está corrompida.") from e
+        tipo = next(((t, x) for inicio, t, x in ASSINATURAS if dados.startswith(inicio)), None)
+        if not tipo:
+            raise ErroEpub("Use uma imagem JPG, PNG ou GIF.")
+        caminho = self.caminho_novo(nome, tipo[1])
+        self.epub.arquivos[caminho] = dados
+        return caminho, self.adicionar_item(caminho, tipo[0])
+
+    def op_imagem(self, op):
+        arvore = self.pagina(op)
+        lista, elementos = blocos(arvore)
+        if op["bloco"] >= len(lista):
+            raise ErroPagina("Bloco inexistente.")
+        el = elementos[op["bloco"]]
+        if op["modo"] == "alt":
+            if el.tag != X + "img":
+                raise ErroPagina("Não é uma imagem.")
+            el.set("alt", limpar(op["alt"]))
+            return
+        caminho, _ = self.guardar_imagem(op["dados"])
+        href = self.relativo(op["arquivo"], caminho)
+        if op["modo"] == "trocar":
+            alvo, attr = endereco_da_imagem(el) if lista[op["bloco"]]["tipo"] == "imagem" else (None, "")
+            if alvo is None:
+                raise ErroPagina("Não é uma imagem.")
+            alvo.set(attr, href)
+            for medida in ("width", "height"):  # as da imagem antiga distorceriam a nova
+                if el.tag == X + "img":
+                    alvo.attrib.pop(medida, None)
+            return
+        # A imagem nova fica num parágrafo próprio, depois do bloco indicado.
+        while el.getparent().tag != X + "body" and el.tag not in (X + "p",):
+            el = el.getparent()
+        while recipiente(el) or el.getparent().tag in LISTAS:
+            el = el.getparent()
+        p = etree.Element(X + "p")
+        etree.SubElement(p, X + "img", src=href, alt=limpar(op["alt"]))
+        por_depois(el, p)
+
+    def op_capa(self, op):
+        epub = self.epub
+        antiga = next((c for i, c in epub.itens() if "cover-image" in i.get("properties", "").split()), None)
+        if antiga is None:
+            ids = epub.opf.xpath("//opf:meta[@name='cover']/@content", namespaces=NS)
+            antiga = next((c for i, c in epub.itens() if i.get("id") in ids), None)
+        caminho, item = self.guardar_imagem(op["dados"], "capa")
+        for i, _ in epub.itens():
+            sobra = [p for p in i.get("properties", "").split() if p != "cover-image"]
+            if sobra:
+                i.set("properties", " ".join(sobra))
+            else:
+                i.attrib.pop("properties", None)
+        if epub.versao == 3:
+            item.set("properties", "cover-image")
+        meta = self.garantir_metadados()
+        for m in meta.findall(OPF + "meta"):
+            if m.get("name") == "cover":
+                meta.remove(m)
+        etree.SubElement(meta, OPF + "meta", name="cover", content=item.get("id"))
+        if not antiga:
+            return
+        for pagina in epub.documentos():
+            for el in self.arvores[pagina].iter(X + "img", "{http://www.w3.org/2000/svg}svg") if pagina in self.arvores else ():
+                alvo, attr = endereco_da_imagem(el)
+                if alvo is not None and resolver(pagina, alvo.get(attr, ""))[0] == antiga:
+                    alvo.set(attr, self.relativo(pagina, caminho))
+                    self.alterados.add(pagina)
+
+    # capítulos
+
+    def refs(self):
+        por_id = {i.get("id"): c for i, c in self.epub.itens()}
+        return [(r, por_id.get(r.get("idref"))) for r in self.epub.espinha.findall("opf:itemref", NS)]
+
+    def op_capitulo_novo(self, op):
+        caminho = self.caminho_novo("capitulo", ".xhtml")
+        titulo = limpar(op["titulo"]) or "Novo capítulo"
+        raiz = etree.Element(X + "html", nsmap={None: NS["x"]})
+        cabeca = etree.SubElement(raiz, X + "head")
+        etree.SubElement(cabeca, X + "title").text = titulo
+        vizinho = op["depois_de"]
+        refs = self.refs()
+        if vizinho is not None and vizinho not in [c for _, c in refs]:
+            raise ErroPagina("Página inexistente.")
+        modelo = vizinho or next((c for _, c in refs), None)
+        if modelo in self.arvores:  # usa o mesmo visual do capítulo ao lado
+            for link in self.arvores[modelo].iter(X + "link"):
+                destino = resolver(modelo, link.get("href", ""))[0]
+                if link.get("rel") == "stylesheet" and destino:
+                    etree.SubElement(cabeca, X + "link", rel="stylesheet", type="text/css",
+                                     href=self.relativo(caminho, destino))
+        corpo = etree.SubElement(raiz, X + "body")
+        etree.SubElement(corpo, X + "h1").text = titulo
+        for texto in op["paragrafos"] or [""]:
+            etree.SubElement(corpo, X + "p").text = limpar(texto) or None
+        self.arvores[caminho] = raiz.getroottree()
+        self.epub.arquivos[caminho] = b""
+        self.alterados.add(caminho)
+        item = self.adicionar_item(caminho, TIPO_XHTML)
+        ref = etree.Element(OPF + "itemref", idref=item.get("id"))
+        anterior = next((r for r, c in refs if c == vizinho), None) if vizinho else None
+        if anterior is not None:
+            anterior.addnext(ref)
+        else:
+            self.epub.espinha.insert(0, ref)
+        for lista, entradas in self.listas_do_sumario():
+            achada = next((e for e, destino, _ in reversed(entradas) if destino == vizinho), None)
+            self.inserir_no_sumario(lista, achada, vizinho is None, caminho, titulo)
+
+    def op_capitulo_apagar(self, op):
+        self.pagina(op)
+        if len(self.epub.ordem_de_leitura()) < 2:
+            raise ErroEpub("O livro precisa ter pelo menos um capítulo.")
+        caminho = op["arquivo"]
+        item = next(i for i, c in self.epub.itens() if c == caminho)
+        for ref, c in self.refs():
+            if c == caminho:
+                self.epub.espinha.remove(ref)
+        self.opf_alterado = True
+        if "nav" in item.get("properties", "").split():
+            return  # o sumário sai da leitura, mas o arquivo é obrigatório
+        self.epub.manifesto.remove(item)
+        guia = self.epub.opf.getroot().find("opf:guide", NS)
+        for g in list(guia) if guia is not None else ():
+            if resolver(self.epub.opf_caminho, g.get("href", ""))[0] == caminho:
+                guia.remove(g)
+        if guia is not None and not len(guia):
+            guia.getparent().remove(guia)
+        for _, entradas in self.listas_do_sumario():
+            for entrada, destino, _ in entradas:
+                if destino == caminho:
+                    filhos = entrada.findall(entrada.tag) or entrada.findall(X + "ol/" + X + "li")
+                    for filho in filhos:
+                        entrada.addprevious(filho)
+                    remover_entrada(entrada)
+        self.numerar_ncx()
+        del self.arvores[caminho], self.epub.arquivos[caminho]
+        self.ocorrencias = [o for o in self.ocorrencias if o.arquivo != caminho]
+        self.alterados.discard(caminho)
+
+    def op_capitulo_mover(self, op):
+        self.pagina(op)
+        refs = self.refs()
+        ref = next((r for r, c in refs if c == op["arquivo"]), None)
+        alvo = next((r for r, c in refs if c == op["depois_de"]), None)
+        if ref is None or ref is alvo or (op["depois_de"] is not None and alvo is None):
+            raise ErroPagina("Página inexistente.")
+        if alvo is None:
+            self.epub.espinha.insert(0, ref)
+        else:
+            alvo.addnext(ref)
+        self.opf_alterado = True
+        for _, entradas in self.listas_do_sumario():
+            minha = next((e for e, d, _ in entradas if d == op["arquivo"]), None)
+            outra = next((e for e, d, _ in reversed(entradas) if d == op["depois_de"]), None)
+            if minha is None:
+                continue
+            if op["depois_de"] is None:
+                primeira = entradas[0][0]
+                if primeira is not minha and primeira.getparent() is minha.getparent():
+                    primeira.addprevious(minha)
+            elif outra is not None and outra.getparent() is minha.getparent():
+                outra.addnext(minha)
+        self.numerar_ncx()
+
+    # sumário
+
+    def listas_do_sumario(self):
+        """Para cada sumário do livro: (caminho, [(entrada, destino, elemento do título)])."""
+        saida = []
+        for item, caminho in self.epub.itens():
             arvore = self.arvores.get(caminho)
             if arvore is None:
                 continue
-            for p in list(arvore.iter(X + "p")):
-                while (prox := p.getnext()) is not None and parece_cortado(p, prox):
-                    fim = "".join(p.itertext()).split()[-3:]
-                    inicio = "".join(prox.itertext()).split()[:3]
-                    trecho = f"“…{' '.join(fim)} ¶ {' '.join(inicio)}…”"
-                    if not unir:
-                        self.anotar("paragrafo", f"Parágrafo que parece cortado no meio: {trecho}",
-                                    caminho, corrigido=False, elemento=p)
-                        break
-                    juntar(p, prox)
-                    self.alterados.add(caminho)
-                    self.anotar("paragrafo", f"Parágrafo cortado foi unido: {trecho}", caminho, elemento=p)
+            if item.get("media-type") == TIPO_NCX:
+                pontos = arvore.xpath("//ncx:navPoint", namespaces=NS)
+                saida.append((caminho, [
+                    (p, resolver(caminho, (p.xpath("ncx:content/@src", namespaces=NS) or [""])[0])[0],
+                     p.find("ncx:navLabel/ncx:text", NS)) for p in pontos]))
+            elif "nav" in item.get("properties", "").split():
+                links = arvore.xpath("//x:nav[contains(concat(' ',@ops:type,' '),' toc ')]//x:li/x:a", namespaces=NS)
+                saida.append((caminho, [(a.getparent(), resolver(caminho, a.get("href", ""))[0], a) for a in links]))
+        return saida
+
+    def renomear_no_sumario(self, arquivo, velho, novo):
+        for caminho, entradas in self.listas_do_sumario():
+            for _, destino, titulo in entradas:
+                if destino != arquivo or titulo is None:
+                    continue
+                if titulo.tag == X + "a" and texto_do_bloco(titulo) == velho:
+                    trocar_texto(titulo, novo)
+                elif titulo.tag != X + "a" and limpar(titulo.text or "") == velho:
+                    titulo.text = novo
+                else:
+                    continue
+                self.alterados.add(caminho)
+
+    def inserir_no_sumario(self, sumario, vizinha, no_inicio, destino, titulo):
+        arvore = self.arvores[sumario]
+        ncx = arvore.getroot().tag == "{%s}ncx" % NS["ncx"]
+        href = self.relativo(sumario, destino)
+        if ncx:
+            N = "{%s}" % NS["ncx"]
+            pai = arvore.getroot().find(N + "navMap")
+            usados, n = set(arvore.xpath("//@id")), 1
+            while f"releia-{n}" in usados:
+                n += 1
+            nova = etree.Element(N + "navPoint", id=f"releia-{n}", playOrder="0")
+            etree.SubElement(etree.SubElement(nova, N + "navLabel"), N + "text").text = titulo
+            etree.SubElement(nova, N + "content", src=href)
+        else:
+            pai = arvore.xpath("//x:nav[contains(concat(' ',@ops:type,' '),' toc ')]/x:ol", namespaces=NS)
+            pai = pai[0] if pai else None
+            nova = etree.Element(X + "li")
+            etree.SubElement(nova, X + "a", href=href).text = titulo
+        if pai is None:
+            return
+        if vizinha is not None:
+            vizinha.addnext(nova)
+        elif no_inicio:
+            pai.insert(0, nova)
+        else:
+            pai.append(nova)
+        self.alterados.add(sumario)
+        self.numerar_ncx()
+
+    def numerar_ncx(self):
+        for caminho, _ in self.listas_do_sumario():
+            self.alterados.add(caminho)
+            for n, ponto in enumerate(self.arvores[caminho].xpath("//ncx:navPoint", namespaces=NS), 1):
+                ponto.set("playOrder", str(n))
+
+    # ---------- parágrafos ----------
+
+    def paragrafos(self):
+        for caminho in self.epub.ordem_de_leitura():
+            arvore = self.arvores.get(caminho)
+            for p in arvore.iter(X + "p") if arvore is not None else ():
+                prox = p.getnext()
+                if prox is not None and parece_cortado(p, prox):
+                    fim, inicio = texto_do_bloco(p).split()[-3:], texto_do_bloco(prox).split()[:3]
+                    self.anotar("paragrafo", "Parágrafo que parece cortado no meio: "
+                                f"“…{' '.join(fim)} ¶ {' '.join(inicio)}…”", caminho, corrigido=False, elemento=p)
 
     # ---------- metadados ----------
 
@@ -430,6 +674,8 @@ class Consertador:
 
 # ---------- funções auxiliares ----------
 
+ASSINATURAS = [(b"\xff\xd8\xff", "image/jpeg", ".jpg"), (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+               (b"GIF8", "image/gif", ".gif")]
 IDIOMA = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 ENTIDADE = re.compile(r"&(#\d+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)?")
 XML_BASICAS = {"amp;", "lt;", "gt;", "quot;", "apos;"}
@@ -492,17 +738,12 @@ def parece_cortado(p, prox) -> bool:
     return len(a) >= 40 and bool(b) and (a[-1].islower() or a[-1] == ",") and b[0].islower()
 
 
-def juntar(p, prox):
-    texto = " " + (prox.text or "").lstrip()
-    if len(p):
-        p[-1].tail = (p[-1].tail or "").rstrip() + texto if (p[-1].tail or "").strip() else texto
-    else:
-        p.text = (p.text or "").rstrip() + texto
-    for filho in list(prox):
-        p.append(filho)
-    p.tail = prox.tail
-    prox.getparent().remove(prox)
-
+def remover_entrada(entrada):
+    pai = entrada.getparent()
+    pai.remove(entrada)
+    # Lista vazia é inválida: some junto com o item que a continha, se ele não tiver título.
+    if pai.tag == X + "ol" and not len(pai) and pai.getparent().tag == X + "li":
+        pai.getparent().remove(pai)
 
 
 def consertar(dados: bytes, operacoes=()) -> tuple[bytes, list[dict]]:
