@@ -5,15 +5,15 @@ import html.entities
 import posixpath
 import re
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import quote
 
 from lxml import etree
 
-from .epub import NS, TIPO_NCX, TIPO_XHTML, Epub, gravar_xml, ler_xml, resolver
+from .epub import NS, TIPO_NCX, TIPO_XHTML, Epub, ErroEpub, gravar_xml, ler_xml, resolver
+from .paginas import X, blocos, limpar, texto_do_bloco, trocar_texto
 
-X = "{%s}" % NS["x"]
 OPF = "{%s}" % NS["opf"]
 DC = "{%s}" % NS["dc"]
 
@@ -33,35 +33,47 @@ class Ocorrencia:
     mensagem: str
     arquivo: str = ""
     corrigido: bool = True
+    elemento: object = None  # onde está na página, quando se sabe
+
+    def para_dict(self) -> dict:
+        return {"tipo": self.tipo, "mensagem": self.mensagem,
+                "arquivo": self.arquivo, "corrigido": self.corrigido}
 
 
 class Consertador:
-    def __init__(self, epub: Epub, juntar_paragrafos: bool = False, idioma: str = "pt-BR"):
+    def __init__(self, epub: Epub, idioma: str = "pt-BR"):
         self.epub = epub
-        self.juntar = juntar_paragrafos
         self.idioma = idioma
         self.ocorrencias: list[Ocorrencia] = []
         self.arvores: dict = {}
         self.alterados: set[str] = set()
         self.opf_alterado = False
 
-    def anotar(self, tipo, mensagem, arquivo="", corrigido=True):
-        self.ocorrencias.append(Ocorrencia(tipo, mensagem, arquivo, corrigido))
+    def anotar(self, tipo, mensagem, arquivo="", corrigido=True, elemento=None):
+        self.ocorrencias.append(Ocorrencia(tipo, mensagem, arquivo, corrigido, elemento))
 
-    def executar(self) -> list[dict]:
+    def executar(self, operacoes=()) -> list[dict]:
+        """Conserta o livro e reaplica, em ordem, o que a pessoa fez no editor."""
         if not self.epub.mimetype_ok:
             self.anotar("arquivo", "Identificação do formato EPUB corrigida.")
         self.manifesto()
         self.html()
         self.links()
+        for op in operacoes:
+            if op["tipo"] == "texto":
+                self.editar_texto(op)
+            elif op["tipo"] == "ficha":
+                self.editar_ficha(op)
+            else:
+                self.paragrafos(unir=True)
+        self.paragrafos(unir=False)
         self.sumario()
-        self.paragrafos()
         self.metadados()
         for caminho in self.alterados:
             self.epub.arquivos[caminho] = gravar_xml(self.arvores[caminho])
         if self.opf_alterado:
             self.epub.arquivos[self.epub.opf_caminho] = gravar_xml(self.epub.opf)
-        return [asdict(o) for o in self.ocorrencias]
+        return [o.para_dict() for o in self.ocorrencias]
 
     # ---------- arquivos ----------
 
@@ -189,12 +201,12 @@ class Consertador:
         novo, motivo = self.corrigir_href(origem, href)
         rotulo = "Imagem" if el.tag == X + "img" else "Link"
         if novo is None:
-            self.anotar("link", f"{rotulo} quebrado ({href}): {motivo}.", arquivo, corrigido=False)
+            self.anotar("link", f"{rotulo} quebrado ({href}): {motivo}.", arquivo, corrigido=False, elemento=el)
             return False
         if novo != href:
             el.set(attr, novo)
             self.alterados.add(arquivo)
-            self.anotar("link", f"{rotulo} consertado ({href}): {motivo}.", arquivo)
+            self.anotar("link", f"{rotulo} consertado ({href}): {motivo}.", arquivo, elemento=el)
         return True
 
     # ---------- sumário ----------
@@ -242,7 +254,7 @@ class Consertador:
             if arvore is None or caminho == ignorar:
                 continue
             for el in arvore.iter(X + "h1", X + "h2", X + "h3"):
-                texto = " ".join("".join(el.itertext()).split())
+                texto = texto_do_bloco(el)
                 if texto:
                     lista.append((texto, caminho))
                     break
@@ -318,9 +330,32 @@ class Consertador:
         self.opf_alterado = True
         self.anotar("sumario", f"Sumário criado com {len(capitulos)} entradas.", caminho)
 
+    # ---------- edições ----------
+
+    def editar_texto(self, op):
+        caminho = op["arquivo"]
+        arvore = self.arvores.get(caminho)
+        lista, elementos = blocos(arvore) if arvore is not None else ([], [])
+        n, novo = op["bloco"], limpar(op["depois"])
+        if (n >= len(lista) or lista[n]["tipo"] not in ("texto", "titulo")
+                or lista[n]["texto"] != limpar(op["antes"]) or not novo):
+            raise ErroEpub("Uma edição não bate mais com o texto do livro. Desfaça a última e tente de novo.")
+        trocar_texto(elementos[n], novo)
+        self.alterados.add(caminho)
+
+    def editar_ficha(self, op):
+        campo, valor = op["campo"], limpar(op["valor"])
+        if not valor or (campo == "language" and not IDIOMA.fullmatch(valor)):
+            raise ErroEpub("Um dado da ficha do livro ficou inválido.")
+        meta = self.garantir_metadados()
+        existentes = [e for e in meta.findall(DC + campo)]
+        el = existentes[0] if existentes else etree.SubElement(meta, DC + campo)
+        el.text = valor
+        self.opf_alterado = True
+
     # ---------- parágrafos ----------
 
-    def paragrafos(self):
+    def paragrafos(self, unir):
         for caminho in self.epub.ordem_de_leitura():
             arvore = self.arvores.get(caminho)
             if arvore is None:
@@ -330,23 +365,27 @@ class Consertador:
                     fim = "".join(p.itertext()).split()[-3:]
                     inicio = "".join(prox.itertext()).split()[:3]
                     trecho = f"“…{' '.join(fim)} ¶ {' '.join(inicio)}…”"
-                    if not self.juntar:
+                    if not unir:
                         self.anotar("paragrafo", f"Parágrafo que parece cortado no meio: {trecho}",
-                                    caminho, corrigido=False)
+                                    caminho, corrigido=False, elemento=p)
                         break
                     juntar(p, prox)
                     self.alterados.add(caminho)
-                    self.anotar("paragrafo", f"Parágrafo cortado foi unido: {trecho}", caminho)
+                    self.anotar("paragrafo", f"Parágrafo cortado foi unido: {trecho}", caminho, elemento=p)
 
     # ---------- metadados ----------
 
-    def metadados(self):
-        raiz = self.epub.opf.getroot()
+    def garantir_metadados(self):
         meta = self.epub.metadados
         if meta is None:
             meta = etree.Element(OPF + "metadata", nsmap={"dc": NS["dc"]})
-            raiz.insert(0, meta)
+            self.epub.opf.getroot().insert(0, meta)
             self.opf_alterado = True
+        return meta
+
+    def metadados(self):
+        raiz = self.epub.opf.getroot()
+        meta = self.garantir_metadados()
 
         def preencher(nome, valor, aviso):
             existentes = meta.findall(DC + nome)
@@ -359,7 +398,7 @@ class Consertador:
             self.anotar("metadado", aviso, self.epub.opf_caminho)
             return el
 
-        preencher("title", "Sem título", "O livro não tinha título. Ficou “Sem título”: troque pelo certo.")
+        preencher("title", "Sem título", "O livro não tinha título. Ficou “Sem título”: escreva o certo na ficha.")
         preencher("language", self.idioma, f"O idioma não estava informado. Foi definido como {self.idioma}.")
         ident = preencher("identifier", f"urn:uuid:{uuid.uuid4()}", "O livro não tinha identificador. Foi criado um.")
 
@@ -391,6 +430,7 @@ class Consertador:
 
 # ---------- funções auxiliares ----------
 
+IDIOMA = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 ENTIDADE = re.compile(r"&(#\d+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)?")
 XML_BASICAS = {"amp;", "lt;", "gt;", "quot;", "apos;"}
 VAZIAS = re.compile(r"<(br|hr|img|meta|link|input|col|wbr)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)\s*/?>", re.I)
@@ -464,7 +504,8 @@ def juntar(p, prox):
     prox.getparent().remove(prox)
 
 
-def consertar(dados: bytes, juntar_paragrafos: bool = False) -> tuple[bytes, list[dict]]:
+
+def consertar(dados: bytes, operacoes=()) -> tuple[bytes, list[dict]]:
     epub = Epub(dados)
-    ocorrencias = Consertador(epub, juntar_paragrafos).executar()
+    ocorrencias = Consertador(epub).executar(operacoes)
     return epub.salvar(), ocorrencias

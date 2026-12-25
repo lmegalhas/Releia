@@ -3,7 +3,7 @@ name = "releia"
 version = "0.1.0"
 description = "Revisor e consertador de ebooks"
 requires-python = ">=3.10"
-dependencies = ["fastapi", "uvicorn", "python-multipart", "lxml"]
+dependencies = ["fastapi", "uvicorn", "python-multipart", "lxml", "anthropic>=2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "httpx", "epubcheck"]
@@ -13,7 +13,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["releia", "releia.web"]
+packages = ["releia", "releia.web", "releia.web.fontes"]
 
 [tool.setuptools.package-data]
 "releia.web" = ["*"]
+"releia.web.fontes" = ["*"]

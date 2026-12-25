@@ -1,15 +1,21 @@
 import base64
 import io
+import json
 import shutil
 import zipfile
+from types import SimpleNamespace
 
+import anthropic
 import pytest
 from fastapi.testclient import TestClient
 
+from releia import agente, exemplo
 from releia.app import app
 from releia.consertos import consertar, reparar_html
-from releia.epub import Epub, ErroEpub
+from releia.epub import Epub, ErroEpub, gravar_xml, ler_xml
+from releia.paginas import blocos, texto_do_bloco, trocar_texto
 
+UNIR = [{"tipo": "unir"}]
 CONTAINER = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
 
 
@@ -87,7 +93,7 @@ def test_conserta_estrutura(versao):
 
 
 def test_junta_paragrafos_quando_pedido():
-    c2 = Epub(consertar(quebrado(), True)[0]).arquivos["OEBPS/c2.xhtml"].decode()
+    c2 = Epub(consertar(quebrado(), UNIR)[0]).arquivos["OEBPS/c2.xhtml"].decode()
     assert "<p>Ela caminhou devagar pela rua escura até que encontrou a <i>porta</i> aberta.</p>" in c2
 
 
@@ -123,7 +129,7 @@ def test_recusa_drm_e_arquivo_invalido():
 def test_api():
     c = TestClient(app)
     assert "Releia" in c.get("/").text
-    r = c.post("/api/consertar", files={"arquivo": ("meu livro.epub", quebrado())}, data={"juntar_paragrafos": "true"})
+    r = c.post("/api/consertar", files={"arquivo": ("meu livro.epub", quebrado())}, data={"operacoes": json.dumps(UNIR)})
     assert r.status_code == 200 and r.json()["nome"] == "meu livro-releia.epub"
     Epub(base64.b64decode(r.json()["epub"]))
     r = c.post("/api/consertar", files={"arquivo": ("x.epub", b"nada")})
@@ -137,7 +143,112 @@ def test_epubcheck_aprova_o_resultado(versao, tmp_path):
 
     antes, depois = tmp_path / "antes.epub", tmp_path / "depois.epub"
     antes.write_bytes(quebrado(versao))
-    depois.write_bytes(consertar(quebrado(versao), True)[0])
+    depois.write_bytes(consertar(quebrado(versao), UNIR)[0])
     assert not EpubCheck(str(antes)).valid
     r = EpubCheck(str(depois))
     assert r.valid, r.messages
+
+
+def test_tela_marca_o_problema_no_paragrafo_certo():
+    c = TestClient(app)
+    epub = c.get("/api/exemplo").content
+
+    def abrir(operacoes):
+        r = c.post("/api/consertar", files={"arquivo": ("e.epub", epub)}, data={"operacoes": json.dumps(operacoes)})
+        assert r.status_code == 200
+        return r.json()
+
+    d = abrir([])
+    assert d["ficha"]["title"] == "O farol da ilha torta" and d["capa"].startswith("data:image/svg+xml;base64,")
+    assert [p["titulo"] for p in d["paginas"]][:2] == ["A chegada", "A casa do faroleiro"]
+    corte = next(o for o in d["ocorrencias"] if o["tipo"] == "paragrafo")
+    assert d["paginas"][corte["pagina"]]["blocos"][corte["bloco"]]["texto"].endswith("ela precisou")
+    imagem = next(o for o in d["ocorrencias"] if o["mensagem"].startswith("Imagem"))
+    assert d["paginas"][imagem["pagina"]]["blocos"][imagem["bloco"]]["tipo"] == "imagem"
+
+    d = abrir(UNIR)
+    corte = next(o for o in d["ocorrencias"] if o["tipo"] == "paragrafo")
+    assert corte["corrigido"]
+    assert "precisou abrir todas" in d["paginas"][corte["pagina"]]["blocos"][corte["bloco"]]["texto"]
+    for arquivo in ("estilo.css", "tela.js", "fontes/literata.woff2"):
+        assert c.get("/web/" + arquivo).status_code == 200
+
+
+def test_edicao_preserva_marcacao():
+    def editar(antes, novo):
+        a = ler_xml(pagina(f"<p>{antes}</p>").encode())
+        trocar_texto(blocos(a)[1][0], novo)
+        return gravar_xml(a).decode().split("<body>")[1].split("</body>")[0]
+
+    assert editar("Ela <i>nunca</i> foi\n lá.", "Ela nunca foi até lá!") == "<p>Ela <i>nunca</i> foi até lá!</p>"
+    assert editar("Ela <i>nunca</i> foi.", "Ela jamais foi.") == "<p>Ela <i>jamais</i> foi.</p>"
+    assert editar("um<br/>dois", "um tres") == "<p>um<br/>tres</p>"
+    assert editar("<b>a</b>", "novo começo a") == "<p><b>novo começo a</b></p>"
+    for novo in ("x", "Outra frase, bem diferente.", "Ela foi nunca foi lá"):
+        a = ler_xml(pagina('<p>Ela <i>nunca <b>mais</b></i> foi <a href="#x">lá</a>.</p>').encode())
+        el = blocos(a)[1][0]
+        trocar_texto(el, novo)
+        assert texto_do_bloco(el) == novo
+
+
+def test_operacoes_do_editor():
+    epub = exemplo.criar()
+    op = {"tipo": "texto", "arquivo": "OEBPS/cap6.xhtml", "bloco": 0, "antes": "O barco das seis", "depois": "O barco das sete"}
+    saida, _ = consertar(epub, [op, {"tipo": "ficha", "campo": "title", "valor": "Farol & mar"}, *UNIR])
+    livro = Epub(saida)
+    assert "<h1>O barco das sete</h1>" in livro.arquivos["OEBPS/cap6.xhtml"].decode()
+    assert "O barco das sete" in livro.arquivos["OEBPS/sumario.xhtml"].decode()
+    assert "Farol &amp; mar" in livro.arquivos["OEBPS/livro.opf"].decode()
+    with pytest.raises(ErroEpub, match="não bate"):
+        consertar(epub, [op | {"antes": "outra coisa"}])
+    c = TestClient(app)
+    r = c.post("/api/consertar", files={"arquivo": ("e.epub", epub)}, data={"operacoes": '[{"tipo":"apagar tudo"}]'})
+    assert r.status_code == 422
+
+
+class RunnerFalso:
+    """Faz o papel do modelo: usa as ferramentas e responde."""
+
+    def __init__(self, chamadas, parada="end_turn"):
+        self.chamadas, self.parada, self.resultados = chamadas, parada, []
+
+    def __call__(self, **kw):
+        self.pedido = kw
+        ferramentas = {f.name: f for f in kw["tools"]}
+        self.resultados = [ferramentas[n].call(args) for n, args in self.chamadas]
+        self.mensagem = SimpleNamespace(stop_reason=self.parada, content=[SimpleNamespace(type="text", text="Pronto.")])
+        return SimpleNamespace(until_done=lambda: self.mensagem)
+
+
+def pedir_ao_agente(monkeypatch, runner):
+    monkeypatch.setattr(agente, "criar_cliente", lambda: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=runner))))
+    return TestClient(app).post("/api/agente", json={
+        "pedido": "Revise", "pagina": 0, "titulo": "L",
+        "paginas": [{"titulo": "Um", "blocos": [{"tipo": "titulo", "texto": "Um"}, {"tipo": "texto", "texto": "A gente fomos. Fim fim."}]},
+                    {"titulo": "Dois", "blocos": [{"tipo": "texto", "texto": "Marina saiu."}]}]})
+
+
+def test_agente_so_aceita_sugestao_que_existe_no_texto(monkeypatch):
+    base = {"pagina": 0, "bloco": 1, "motivo": "Concordância"}
+    runner = RunnerFalso([
+        ("buscar", {"texto": "marina"}), ("ler_pagina", {"pagina": 1}),
+        ("sugerir_edicao", base | {"trecho": "fomos", "novo": "foi"}),
+        ("sugerir_edicao", base | {"trecho": "inventado", "novo": "x"}),
+        ("sugerir_edicao", base | {"trecho": "im", "novo": "x"}),
+        ("sugerir_edicao", base | {"bloco": 99, "trecho": "a", "novo": "x"}),
+    ])
+    r = pedir_ao_agente(monkeypatch, runner)
+    assert r.status_code == 200
+    assert r.json() == {"resposta": "Pronto.", "sugestoes": [base | {"trecho": "fomos", "novo": "foi"}]}
+    assert "Marina saiu" in runner.resultados[0] and "Marina saiu" in runner.resultados[1]
+    assert all(x.startswith("Erro") for x in runner.resultados[3:])
+    assert "A gente fomos" in runner.pedido["messages"][-1]["content"]
+
+
+def test_agente_sem_chave_explica(monkeypatch):
+    def recusar(**_):
+        raise anthropic.AnthropicError("sem credencial")
+    r = pedir_ao_agente(monkeypatch, recusar)
+    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+    assert pedir_ao_agente(monkeypatch, RunnerFalso([], "refusal")).status_code == 502
