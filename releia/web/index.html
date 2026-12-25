@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Releia</title>
+<style>
+:root{--papel:#F4EDE0;--claro:#FBF8F1;--verde:#28463B;--terracota:#A8472A;--tinta:#2C221E;--suave:#6B5D54;--borda:#D5C7B2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--papel);color:var(--tinta);font:17px/1.55 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 20px 80px}
+h1{font:700 44px/1 Georgia,serif;color:var(--verde);margin:0 0 12px}
+h2{font:700 22px/1.3 Georgia,serif;color:var(--verde);margin:36px 0 8px}
+p{margin:0 0 16px}
+form{margin-top:32px;background:var(--claro);border:1px solid var(--borda);border-radius:8px;padding:24px}
+label{display:block}
+.rotulo{font-weight:600;margin-bottom:8px}
+input[type=file]{width:100%;font:inherit;padding:20px 14px;border:2px dashed var(--borda);border-radius:6px;background:var(--papel)}
+.opcao{display:flex;gap:10px;align-items:flex-start;margin:20px 0}
+.opcao input{width:20px;height:20px;margin:3px 0 0;flex:none;accent-color:var(--verde)}
+.opcao small{display:block;color:var(--suave);font-size:15px}
+button,.baixar{display:inline-block;font:600 17px/1 system-ui,sans-serif;background:var(--verde);color:#fff;border:0;border-radius:6px;padding:15px 22px;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--terracota);outline-offset:2px}
+#erro{color:var(--terracota);font-weight:600;margin:16px 0 0}
+ul{list-style:none;margin:0;padding:0}
+li{padding:12px 0;border-top:1px solid var(--borda);overflow-wrap:anywhere}
+li small{display:block;color:var(--suave)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Releia</h1>
+  <p>Envie um EPUB com problemas. O Releia conserta sumário, links, páginas com código inválido e metadados, e avisa o que precisa da sua atenção.</p>
+  <form id="form">
+    <label class="rotulo" for="arquivo">Seu ebook (EPUB, até 100 MB)</label>
+    <input type="file" id="arquivo" name="arquivo" accept=".epub,application/epub+zip" required>
+    <label class="opcao">
+      <input type="checkbox" name="juntar_paragrafos" value="true">
+      <span>Unir parágrafos cortados no meio<small>Desmarcado, eles só aparecem no relatório. Não use em poesia.</small></span>
+    </label>
+    <button id="enviar">Consertar ebook</button>
+    <p id="erro" role="alert" hidden></p>
+  </form>
+  <section id="resultado" tabindex="-1" hidden>
+    <h2 id="resumo"></h2>
+    <a class="baixar" id="baixar">Baixar ebook</a>
+    <div id="bloco-atencao" hidden><h2>Precisa da sua atenção</h2><ul id="atencao"></ul></div>
+    <div id="bloco-feitos" hidden><h2>Consertado</h2><ul id="feitos"></ul></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let url;
+function listar(nome, itens) {
+  $("bloco-" + nome).hidden = !itens.length;
+  $(nome).replaceChildren(...itens.map(o => {
+    const li = document.createElement("li");
+    li.textContent = o.mensagem;
+    if (o.arquivo) {
+      const s = document.createElement("small");
+      s.textContent = o.arquivo;
+      li.append(s);
+    }
+    return li;
+  }));
+}
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const corpo = new FormData(e.target);
+  $("erro").hidden = $("resultado").hidden = true;
+  $("enviar").disabled = true;
+  $("enviar").textContent = "Consertando…";
+  try {
+    const r = await fetch("/api/consertar", {method: "POST", body: corpo});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Não foi possível consertar este ebook.");
+    const bytes = Uint8Array.from(atob(d.epub), c => c.charCodeAt(0));
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(new Blob([bytes], {type: "application/epub+zip"}));
+    $("baixar").href = url;
+    $("baixar").download = d.nome;
+    const feitos = d.ocorrencias.filter(o => o.corrigido), atencao = d.ocorrencias.filter(o => !o.corrigido);
+    $("resumo").textContent = d.ocorrencias.length
+      ? `${feitos.length} ${feitos.length === 1 ? "conserto feito" : "consertos feitos"}, ${atencao.length} para conferir`
+      : "Nenhum problema encontrado";
+    listar("feitos", feitos);
+    listar("atencao", atencao);
+    $("resultado").hidden = false;
+    $("resultado").focus();
+  } catch (err) {
+    $("erro").textContent = err instanceof TypeError ? "Sem conexão com o servidor do Releia." : err.message;
+    $("erro").hidden = false;
+  } finally {
+    $("enviar").disabled = false;
+    $("enviar").textContent = "Consertar ebook";
+  }
+});
+</script>
+</body>
+</html>

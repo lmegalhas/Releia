@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+# Nunca enviar chaves nem livros
+.env
+.env.*
+!.env.example
+*.epub
+*.docx
+*.pdf
+*.mobi
+*.azw3
