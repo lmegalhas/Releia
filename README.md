@@ -34,7 +34,27 @@ O navegador abre em http://127.0.0.1:8000. Tem um livro de exemplo na tela inici
 
 Editor, conserto, exportação, versões, Drive e a revisão por regras. As regras pegam erros comuns e padrões; não entendem o texto.
 
-Para a IA ler o livro e conversar, abra **Ajustes** e cole uma chave de https://platform.claude.com/settings/keys. O uso é cobrado na sua conta da API. O modelo padrão é o Claude Haiku 5.5, o mais barato. O gasto aparece na tela, e dá para pôr um limite por mês, contado por uma estimativa deste computador.
+## Ligar a IA
+
+O Releia usa o **Gemini**, do Google, que tem plano grátis:
+
+1. Abra o [Google AI Studio](https://aistudio.google.com/app/apikey) e entre com a sua conta Google.
+2. Crie uma chave de API e copie.
+3. No Releia, abra **Ajustes** e cole.
+
+| Modelo | Para quê | Plano grátis | Plano pago, por milhão de tokens |
+|---|---|---|---|
+| Gemini 3.5 Flash-Lite (padrão) | o mais barato | sim | US$ 0,30 lidos e US$ 2,50 escritos |
+| Gemini Helium | leitura mais caprichada | sim | US$ 1,50 lidos e US$ 7,50 escritos |
+
+Preços de dezembro de 2026; confira na [página do Google](https://ai.google.dev/gemini-api/docs/pricing).
+
+- **Livro ainda não publicado:** no plano grátis, o Google pode usar o texto enviado para melhorar os produtos dele, e pessoas podem ler ([termos](https://ai.google.dev/gemini-api/terms)). Para isso não acontecer, ative a cobrança no AI Studio.
+- O plano grátis tem limite de pedidos por minuto e por dia. No limite por minuto, o Releia espera e continua sozinho. No do dia, ele para, e o que já foi anotado fica.
+- A camada "Fontes e fatos" pesquisa na internet, e isso só existe no plano pago.
+- O gasto aparece na tela pelo preço do plano pago, e dá para pôr um limite por mês. É uma estimativa deste computador.
+
+Quem preferir o Claude cola uma chave de https://platform.claude.com/settings/keys no mesmo lugar. Ele não tem plano grátis.
 
 A IA erra. A conferência de fatos mostra os links que ela usou: confira antes de aceitar.
 
@@ -50,8 +70,8 @@ Na primeira vez, o Releia pede para você criar uma senha e mostra o passo a pas
 ## Privacidade
 
 - O Releia roda no seu computador. Os livros ficam guardados no navegador: limpar os dados dele apaga a estante. Baixe o projeto em Publicar para ter uma cópia.
-- A chave da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. A chave da IA fica sem criptografia: quem usa a sua conta do computador consegue ler.
-- Só saem do computador os trechos que a IA lê, as buscas de fontes que ela faz e o que você salva no Drive.
+- As chaves da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. As chaves da IA ficam sem criptografia: quem usa a sua conta do computador consegue ler.
+- Só saem do computador os trechos que a IA lê (para o Google ou para a Anthropic, conforme o modelo), as buscas de fontes que ela faz e o que você salva no Drive.
 - Não tem login de usuários. Não coloque na internet.
 
 ## Para programar
@@ -66,6 +86,7 @@ Os testes com o EPUBCheck, o validador oficial, precisam de Java e são pulados 
 | Pasta | O que tem |
 |---|---|
 | `releia/revisao/` | uma camada por arquivo, cada uma com as regras e as instruções para a IA |
+| `releia/provedores/` | conversa com o Gemini e com o Claude, um arquivo para cada |
 | `releia/exportar/` | PDF e Word |
 | `releia/drive/` | cofre da senha, limites e conversa com o Google |
 | `releia/rotas/` | endereços que a tela chama |
@@ -74,4 +95,4 @@ Os testes com o EPUBCheck, o validador oficial, precisam de Java e são pulados 
 
 Uma camada nova é um arquivo em `releia/revisao/` e uma linha na lista de `releia/revisao/__init__.py`; ela aparece sozinha na tela.
 
-Variáveis opcionais: `RELEIA_DADOS` (pasta dos ajustes), `RELEIA_MODELO` (modelo da IA) e `ANTHROPIC_API_KEY`.
+Variáveis opcionais: `RELEIA_DADOS` (pasta dos ajustes), `RELEIA_MODELO` (modelo da IA), `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`. Elas também podem ficar num arquivo `.env` na pasta de onde você abre o Releia.

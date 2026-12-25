@@ -1,6 +1,6 @@
 // Aba Revisão: escolhe as camadas, roda uma ou todas, e lista o que ficou para o autor decidir.
 
-import {$, botao, com, criar, dolares, erro, mandar, ouvir, perguntar, plural, preferencias, preferir, servidor} from "./base.js";
+import {$, avisoDeEnvio, botao, com, criar, dolares, erro, mandar, modeloAtual, ouvir, perguntar, plural, preferencias, preferir, servidor} from "./base.js";
 import {L, assinar, dispensarAviso, mudou, nomeDoCapitulo, pagina, palavras, paraIA, resolverAviso, sincronizar} from "./livro.js";
 import {abertas, aceitar, botoes, descrever, etiqueta, fotografarLugares, juntarBlocos, ligados, mostrarLugar, nomeDaCamada, receberNotas, temTroca, verNota} from "./notas.js";
 import {receberBiblia, receberFontes, resumo} from "./biblia.js";
@@ -68,6 +68,8 @@ async function comIA() {
   const r = await perguntar("Revisar com IA", [
     {texto: `${plural(ps.length, "capítulo", "capítulos")} e ${total.toLocaleString("pt-BR")} palavras, em: ${nomes}.`},
     {texto: "A IA lê uma parte por vez e só deixa notas. O gasto aparece durante o trabalho, e dá para parar quando quiser."},
+    {texto: avisoDeEnvio()},
+    ...(camadas.some(c => c.id === "fatos") && modeloAtual()?.provedor === "gemini" ? [{texto: "Fontes e fatos pesquisa na internet, e no Gemini isso só existe no plano pago. No plano grátis, desmarque essa camada."}] : []),
     ...(prontos.length && faltam.length ? [{nome: "pular", marcar: true, valor: true, rotulo: `Pular ${plural(prontos.length, "capítulo que não mudou", "capítulos que não mudaram")} desde a última revisão`}] : []),
   ], "Começar");
   if (!r || minha !== L.sessao) return;
@@ -107,7 +109,7 @@ async function comIA() {
   trabalho = null;
   $("com-ia").textContent = "Revisar com IA";
   barra.hidden = true;
-  const n = L.notas.filter(x => !tinha.has(x.id)).length, resumoFinal = `${plural(n, "nota nova", "notas novas")}. Custou cerca de ${dolares(L.gasto - gastoAntes)}.`;
+  const n = L.notas.filter(x => !tinha.has(x.id)).length, resumoFinal = `${plural(n, "nota nova", "notas novas")}. Preço estimado: ${dolares(L.gasto - gastoAntes)}.`;
   situacao(falha ? (falha.name === "AbortError" ? "Parei. " : "Parei por causa de um erro. ") + resumoFinal : "Revisão pronta. " + resumoFinal);
   if (falha && falha.name !== "AbortError") erro(falha.message);
   mudou();

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ajustes
+from .. import ajustes, provedores
 from ..revisao import CAMADAS, consistencia, ia, revisar
 from ..revisao.base import Livro
 from ..revisao.fatos import NORMAS
@@ -46,7 +46,7 @@ class Fala(BaseModel):
 class PedidoIA(LivroEnviado):
     titulo: str
     pagina: int | None = Field(None, ge=0)
-    modelo: str = ia.MODELO
+    modelo: str = ""  # vazio: o padrão
     # Conversa
     pedido: str = Field("", max_length=8000)
     historico: list[Fala] = []
@@ -61,6 +61,7 @@ class PedidoIA(LivroEnviado):
 
 class Chave(BaseModel):
     chave: str = Field("", max_length=400)
+    provedor: Literal["gemini", "claude"] | None = None  # só para apagar; ao guardar, a chave diz de quem é
 
 
 class LimiteDeGasto(BaseModel):
@@ -68,7 +69,9 @@ class LimiteDeGasto(BaseModel):
 
 
 def estado():
-    return {"app": "releia", "ia": ia.ligada(), "modelo": ia.MODELO, "gasto": ajustes.gasto(), "normas": NORMAS,
+    modelos = provedores.modelos()
+    return {"app": "releia", "ia": bool(modelos), "modelos": modelos,
+            "provedores": {i: p.ligado() for i, p in provedores.PROVEDORES.items()}, "gasto": ajustes.gasto(), "normas": NORMAS,
             "camadas": [{"id": c.id, "nome": c.nome, "descricao": c.descricao, "regras": bool(c.regras), "ia": bool(c.ia)}
                         for c in CAMADAS.values()]}
 
@@ -81,9 +84,17 @@ def api_estado():
 @rotas.post("/ajustes/chave")
 def api_chave(d: Chave):
     chave = d.chave.strip()
-    if chave and (not chave.startswith("sk-ant-") or not chave.isascii() or " " in chave):
-        raise HTTPException(422, "A chave da API do Claude começa com sk-ant-. Confira o que você copiou.")
-    ajustes.guardar_chave(chave)
+    if chave:
+        provedor = provedores.da_chave(chave)
+        if not provedor or not chave.isascii() or " " in chave:
+            raise HTTPException(422, "Não reconheci essa chave. A do Gemini começa com AQ. ou AIza, e a do Claude com sk-ant-.")
+        try:
+            provedores.PROVEDORES[provedor].conferir_chave(chave)
+        except ia.ErroAgente as e:
+            raise HTTPException(422, str(e)) from e
+    elif not (provedor := d.provedor):
+        raise HTTPException(422, "Falta dizer qual chave tirar.")
+    ajustes.guardar_chave(provedor, chave)
     return estado()
 
 
@@ -107,8 +118,9 @@ def api_biblia(d: LivroEnviado):
 def api_agente(d: PedidoIA):
     if d.pagina is not None and d.pagina >= len(d.paginas):
         raise HTTPException(422, "Essa página não existe.")
-    if d.modelo not in ia.MODELOS:
-        raise HTTPException(422, "Esse modelo não está disponível.")
+    prontos = [m["id"] for m in provedores.modelos()]
+    if d.modelo and prontos and d.modelo not in prontos:
+        raise HTTPException(422, "Esse modelo não está disponível. Escolha outro no chat.")
     if any(i not in CAMADAS for i in d.camadas) or d.norma not in NORMAS:
         raise HTTPException(422, "Camada de revisão ou norma desconhecida.")
     if not d.camadas and not d.pedido.strip() or d.camadas and d.pagina is None:

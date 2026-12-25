@@ -1,28 +1,38 @@
-"""Chave da IA e limite de gasto, guardados na pasta de dados."""
+"""Chaves da IA e limite de gasto, guardados na pasta de dados."""
 
 import os
 from datetime import date
 
 from . import dados
+from .provedores import PROVEDORES
 
 ARQUIVO = "ia.json"
 GASTO = "gasto.json"
 
 
-def ligar_chave():
-    """Usa a chave salva na tela de Ajustes quando o ambiente não traz uma."""
-    chave = (dados.ler(ARQUIVO) or {}).get("chave")
-    if chave:
-        os.environ.setdefault("ANTHROPIC_API_KEY", chave)
+def _chaves() -> dict:
+    """{"gemini": "...", "claude": "..."}. Antes do Gemini o arquivo guardava só {"chave"}, do Claude."""
+    salvas = dados.ler(ARQUIVO) or {}
+    if "chave" in salvas:
+        salvas = {"claude": salvas["chave"]}
+    return {i: c for i, c in salvas.items() if i in PROVEDORES and c}
 
 
-def guardar_chave(chave: str):
+def ligar_chaves():
+    """Usa as chaves salvas na tela de Ajustes quando o ambiente não traz uma."""
+    for provedor, chave in _chaves().items():
+        os.environ.setdefault(PROVEDORES[provedor].VARIAVEL, chave)
+
+
+def guardar_chave(provedor: str, chave: str):
+    """Chave vazia apaga a que estava guardada."""
+    chaves, variavel = _chaves(), PROVEDORES[provedor].VARIAVEL
     if chave:
-        dados.gravar(ARQUIVO, {"chave": chave})
-        os.environ["ANTHROPIC_API_KEY"] = chave
+        chaves[provedor] = os.environ[variavel] = chave
     else:
-        dados.apagar(ARQUIVO)
-        os.environ.pop("ANTHROPIC_API_KEY", None)
+        chaves.pop(provedor, None)
+        os.environ.pop(variavel, None)
+    dados.gravar(ARQUIVO, chaves) if chaves else dados.apagar(ARQUIVO)
 
 
 def gasto() -> dict:

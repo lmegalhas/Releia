@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
-from test_releia import RunnerFalso, pedir_ao_agente
+from falsos import ClaudeFalso, GeminiFalso, pedir_ao_agente
 
 from releia import ajustes, dados
 from releia.app import app
@@ -127,8 +127,9 @@ def test_trava_do_texto_autoral():
 BASE = {"camada": "ortografia", "categoria": "Concordância", "bloco": 1, "trecho": "A gente fomos", "comentario": "Verbo no singular."}
 
 
-def test_ia_em_revisao_so_anota(monkeypatch):
-    runner = RunnerFalso([
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_ia_em_revisao_so_anota(monkeypatch, Falso):
+    runner = Falso([
         ("anotar", BASE | {"sugestao": "A gente foi"}),
         ("anotar", BASE | {"sugestao": "Nós todos partimos juntos naquela manhã clara de domingo, felizes"}),
         ("anotar", BASE | {"camada": "repeticoes"}),
@@ -148,38 +149,31 @@ def test_ia_em_revisao_so_anota(monkeypatch):
     assert [x["categoria"] for e in ev for x in e.get("biblia", [])] == ["personagem", "evento"]
     assert [x["links"] for e in ev for x in e.get("fontes", [])] == [["https://a.com"]]
     # Em revisão, a IA nem recebe ferramenta de escrever.
-    nomes = {t["name"] if isinstance(t, dict) else t.name for t in runner.pedido["tools"]}
-    assert nomes == {"ler_pagina", "buscar", "anotar", "registrar_na_biblia", "registrar_evento", "registrar_fonte", "web_search", "web_fetch"}
-    assert "repeticoes" not in runner.pedido["system"]
+    assert runner.nomes == {"ler_pagina", "buscar", "anotar", "registrar_na_biblia", "registrar_evento", "registrar_fonte"}
+    assert runner.pesquisa
+    assert "repeticoes" not in runner.sistema
 
 
-def test_revisao_por_partes_e_contexto(monkeypatch):
-    runner = RunnerFalso([])
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_revisao_por_partes_e_contexto(monkeypatch, Falso):
+    runner = Falso([])
     pedir_ao_agente(monkeypatch, runner, camadas=["consistencia"], de=1, ate=2, biblia="Marina: 34 anos", ignoradas=["muleta"],
                     dicionario=["oxente"], norma="apa")
-    texto = runner.pedido["messages"][-1]["content"]
+    texto = runner.texto
     assert "[1] (texto) A gente" in texto and "[0] (titulo)" not in texto
     assert all(x in texto for x in ("Marina: 34 anos", "muleta", "oxente"))
-    assert not any(isinstance(t, dict) for t in runner.pedido["tools"])
+    assert not runner.pesquisa
 
 
-def test_limite_de_gasto_e_chave(monkeypatch):
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_limite_de_gasto(monkeypatch, Falso):
     c = TestClient(app, base_url="http://127.0.0.1")
     assert c.get("/api/estado").json()["gasto"]["total"] == 0
     c.post("/api/ajustes/gasto", json={"limite": 0.0001})
-    runner = RunnerFalso([("buscar", {"texto": "a"})])
+    runner = Falso([("buscar", {"texto": "a"})])
     assert "limite de gasto" in pedir_ao_agente(monkeypatch, runner)[-1]["erro"]
     assert runner.resultados == []  # parou antes de continuar gastando
-    monkeypatch.setattr("releia.revisao.ia.criar_cliente", None)
-    assert ajustes.gasto()["total"] == pytest.approx(0.00015)
-
-    assert c.post("/api/ajustes/chave", json={"chave": "errada"}).status_code == 422
-    r = c.post("/api/ajustes/chave", json={"chave": " sk-ant-abc "})
-    assert r.json()["ia"] is True and "sk-ant" not in r.text
-    if os.name == "posix":
-        assert (dados.pasta() / "ia.json").stat().st_mode & 0o077 == 0
-    c.post("/api/ajustes/chave", json={"chave": ""})
-    assert not (dados.pasta() / "ia.json").exists()
+    assert ajustes.gasto()["total"] == pytest.approx(Falso.rodada)
 
 
 def test_toda_camada_tem_o_necessario():

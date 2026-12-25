@@ -1,6 +1,6 @@
 // Conversa com a IA. Ela responde e propõe; as propostas aparecem na página e aqui, para o autor decidir.
 
-import {$, botao, com, criar, dolares, emitir, mandar, novoId, ouvir, plural, preferencias, preferir, servidor} from "./base.js";
+import {$, avisoDeEnvio, botao, com, criar, dolares, emitir, mandar, modeloAtual, novoId, ouvir, plural, preferir, servidor} from "./base.js";
 import {L, guardarLogo, mudou, paraIA, sincronizar} from "./livro.js";
 import {abertas, aceitar, descrever, fotografarLugares, ignorar, receberNotas, verNota} from "./notas.js";
 import {selecao, textoSelecionado, acoes} from "./pagina.js";
@@ -14,7 +14,7 @@ export async function falarComIA(dados, sinal, quando) {
   const {arquivo, ...resto} = dados;
   const r = await mandar("/api/agente", {
     titulo: L.livro.ficha.title, idioma: L.livro.ficha.language, paginas: paraIA(), dicionario: L.dicionario,
-    pagina: n < 0 ? null : n, modelo: preferencias.modelo || servidor.modelo, ...resto,
+    pagina: n < 0 ? null : n, modelo: modeloAtual()?.id || "", ...resto,
   }, sinal);
   const leitor = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let sobra = "", fim = null;
@@ -55,7 +55,7 @@ acoes.perguntar = () => {
 function mostrarGasto() {
   const {total, limite} = servidor.gasto;
   $("gasto").textContent = L.gasto ? `Este livro: cerca de ${dolares(L.gasto)}. Este mês: ${dolares(total)}${limite != null ? ` de ${dolares(limite)}` : ""}.`
-    : "O que a IA lê é enviado para a API do Claude.";
+    : servidor.ia ? avisoDeEnvio() : "";
 }
 ouvir("gasto", mostrarGasto);
 
@@ -155,8 +155,14 @@ $("pedir").onsubmit = e => {
 $("pedido").onkeydown = e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ocupada) $("pedir").requestSubmit(); }
 };
-$("modelo").onchange = e => preferir("modelo", e.target.value);
-if (preferencias.modelo) $("modelo").value = preferencias.modelo;
+$("modelo").onchange = e => { preferir("modelo", e.target.value); mostrarGasto(); };
+ouvir("servidor", () => {
+  const marcas = [...new Set(servidor.modelos.map(m => m.marca))];
+  $("modelo").replaceChildren(...marcas.map(marca => com(Object.assign(criar("optgroup"), {label: marca}),
+    ...servidor.modelos.filter(m => m.marca === marca).map(m => new Option(m.nome, m.id, false, m === modeloAtual())))));
+  $("modelo").hidden = !servidor.ia;
+  mostrarGasto();
+});
 for (const e of ["mudou", "livro", "servidor", "marcas"]) ouvir(e, desenharConversa);
 ouvir("aba", nome => { if (nome === "chat") $("conversa").scrollTop = $("conversa").scrollHeight; });
 ouvir("fechou", () => { ocupada?.abort(); soltarTrecho(); $("pedido").value = ""; });

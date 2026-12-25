@@ -196,9 +196,9 @@ select{height:36px;border:1px solid var(--borda-campo);border-radius:4px;backgro
 .opcao input{width:18px;height:18px;margin:0;accent-color:var(--mesa);flex:none}
 #chat{display:flex;flex-direction:column;padding:0}
 .conversa{flex:1;overflow-y:auto;padding:18px 20px}
-#pedir{border-top:1px solid var(--borda);padding:12px 20px 14px;display:grid;gap:9px}
+#pedir{border-top:1px solid var(--borda);padding:12px 20px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
 #pedir textarea{resize:none;margin:0}
-#pedir select{flex:1}
+#pedir select{flex:1;min-width:0}
 #pedir small{font-size:13px;color:var(--suave)}
 .selecionado{font:14px/1.4 var(--titulo);border-left:3px solid var(--ouro);padding-left:10px;display:flex;gap:10px;justify-content:space-between}
 .selecionado button{flex:none;font-family:var(--corpo);padding:0}
@@ -276,6 +276,9 @@ dialog form{display:grid;gap:12px}dialog form>button{justify-self:start}
 dialog form.linha{display:flex;align-items:flex-end;justify-content:flex-start}
 .linha.fim{justify-content:flex-end}.lado{margin-right:auto}
 .passos{list-style:decimal;padding-left:22px;font-size:15px;display:grid;gap:4px}
+#janela .corpo a{color:var(--ouro-texto);font-weight:600}
+.alerta{width:100%;border-left:3px solid var(--fita);padding:2px 0 2px 12px;font-size:15px}
+#janela details{width:100%}#janela summary{cursor:pointer;font-weight:600}#janela details p{margin:8px 0 12px}
 .relatorio li{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--borda)}
 .relatorio li>span:nth-child(2){flex:1}.relatorio button{padding:0}
 .sinal{flex:none;width:24px;height:24px;border-radius:50%;text-align:center;font-weight:700;line-height:24px;font-size:14px;background:var(--papel-sombra)}

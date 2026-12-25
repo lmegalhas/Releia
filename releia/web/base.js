@@ -109,11 +109,16 @@ export function baixarArquivo(blob, nome) {
 }
 
 // O que o servidor sabe: camadas, normas, se a IA está ligada e quanto já gastou.
-export const servidor = {camadas: [], normas: {}, ia: false, gasto: {total: 0, limite: null}};
+export const servidor = {camadas: [], normas: {}, ia: false, modelos: [], provedores: {}, gasto: {total: 0, limite: null}};
 export async function atualizarServidor(dados) {
   Object.assign(servidor, dados || await (await pedir("/api/estado")).json());
   emitir("servidor");
 }
+
+// O modelo escolhido, ou o padrão se a escolha antiga não vale mais.
+export const modeloAtual = () => servidor.modelos.find(m => m.id === preferencias.modelo) || servidor.modelos[0];
+export const avisoDeEnvio = () => modeloAtual()?.provedor === "claude" ? "O que a IA lê é enviado para a Anthropic, que faz o Claude."
+  : "O que a IA lê é enviado para o Google. No plano grátis do Gemini, ele pode usar esse texto e pessoas podem ler.";
 
 /* ---------- preferências deste navegador ---------- */
 

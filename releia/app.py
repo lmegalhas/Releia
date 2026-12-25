@@ -14,7 +14,7 @@ from .rotas.revisao import rotas as revisao
 
 WEB = Path(__file__).parent / "web"
 
-ajustes.ligar_chave()
+ajustes.ligar_chaves()
 app = FastAPI(title="Releia", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(Protecao)
 for r in (livro, revisao, drive):

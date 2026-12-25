@@ -9,9 +9,10 @@ import os
 import re
 from pathlib import Path
 
-import anthropic
-from anthropic import beta_tool
+from anthropic import beta_tool  # só lê a função e monta a descrição dela; serve para qualquer provedor
 
+from .. import provedores
+from ..provedores import ErroAgente
 from . import CAMADAS, Livro
 from .base import nota, reescreve
 from .fatos import NORMAS
@@ -28,12 +29,6 @@ def carregar_env(caminho=Path(".env")):
 
 
 carregar_env()
-MODELO = os.getenv("RELEIA_MODELO", "claude-haiku-5-5")
-MODELOS = {"claude-haiku-5-5", "claude-sonnet-5-6", MODELO}
-# Dólares por milhão de tokens (entrada, saída). O Haiku custa 5x mais acima de 100 mil tokens.
-PRECOS = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-6": (2.00, 10.00)}
-PRECO_BUSCA = 0.01  # dólares por busca na internet
-MAX_RODADAS = 30
 
 REGRA = """Regra que nunca se quebra: o texto é do autor. Você não reescreve, não resume, não expande e não muda voz, estilo, ideias nem estrutura por conta própria. Tudo o que você faz vira sugestão na tela, e só o autor decide.
 
@@ -73,20 +68,6 @@ ESTILOS = {"negrito", "italico", "sublinhado"}
 FICHA = {"titulo": "title", "autoria": "creator", "idioma": "language", "editora": "publisher", "descricao": "description"}
 SITUACOES = {"confirmada", "divergente", "nao_encontrada", "precisa_de_fonte"}
 CATEGORIAS_BIBLIA = {"personagem", "lugar", "termo", "objeto"}
-
-
-class ErroAgente(Exception):
-    """Falha da IA; a mensagem é mostrada à pessoa."""
-
-
-def criar_cliente():
-    return anthropic.Anthropic()
-
-
-def ligada() -> bool:
-    """Se há alguma credencial. Só serve para avisar cedo; quem decide de verdade é a API."""
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")
-                or (Path.home() / ".config/anthropic").is_dir())
 
 
 def numerar(pagina, de=0, ate=None) -> str:
@@ -268,8 +249,7 @@ def ferramentas_de_revisao(mesa, pagina, camadas):
                                          "situacao": situacao, "explicacao": explicacao.strip(), "links": links[:5]})
             return "Registrado."
 
-        prontas += [registrar_fonte, {"type": "web_search_20260318", "name": "web_search", "max_uses": 10},
-                    {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 10, "max_content_tokens": 20000}]
+        prontas.append(registrar_fonte)
     return prontas
 
 
@@ -418,34 +398,18 @@ def ferramentas_de_conversa(mesa):
     return [trocar_trecho, trocar_no_livro, inserir_paragrafos, mudar_bloco, formatar, mudar_ficha, criar_capitulo, comentar]
 
 
-def custo(modelo, uso):
-    """Custo em dólares de uma resposta, ou None se o preço do modelo não for conhecido."""
-    if modelo not in PRECOS:
-        return None
-    entrada, saida = PRECOS[modelo]
-    lidos = getattr(uso, "cache_read_input_tokens", None) or 0
-    gravados = getattr(uso, "cache_creation_input_tokens", None) or 0
-    if modelo == "claude-haiku-5-5" and uso.input_tokens + lidos + gravados > 100_000:
-        entrada, saida = entrada * 5, saida * 5
-    leitura = 0.05 if modelo == "claude-sonnet-5-6" else 0.1
-    buscas = getattr(getattr(uso, "server_tool_use", None), "web_search_requests", None) or 0
-    return (uso.input_tokens * entrada + gravados * entrada * 1.25
-            + lidos * entrada * leitura + uso.output_tokens * saida) / 1e6 + buscas * PRECO_BUSCA
-
-
-def descrever(chamada, paginas):
-    dados = chamada.input if isinstance(chamada.input, dict) else {}
-    if chamada.name == "buscar":
+def descrever(nome, dados, paginas):
+    if nome == "buscar":
         return f"Procurando “{dados.get('texto', '')}” no livro"
-    if chamada.name == "web_search":
+    if nome == "web_search":
         return f"Pesquisando “{dados.get('query', '')}” na internet"
-    if chamada.name == "web_fetch":
-        return f"Abrindo {dados.get('url', 'uma página')}"
-    if chamada.name == "ler_pagina":
+    if nome == "web_fetch":
+        return f"Abrindo {dados.get('url') or 'uma página'}"
+    if nome == "ler_pagina":
         n = dados.get("pagina")
         titulo = paginas[n]["titulo"] if isinstance(n, int) and 0 <= n < len(paginas) else "outra página"
         return f"Lendo “{titulo}”"
-    return "Anotando" if chamada.name in ("anotar", "comentar") or chamada.name.startswith("registrar") else "Preparando sugestões"
+    return "Anotando" if nome in ("anotar", "comentar") or nome.startswith("registrar") else "Preparando sugestões"
 
 
 def _contexto(titulo, livro, atual, parte, extra=""):
@@ -461,15 +425,15 @@ def _contexto(titulo, livro, atual, parte, extra=""):
     return texto + "</livro>\n\n"
 
 
-def conversar(titulo, livro, atual, pedido, historico=(), modelo=MODELO):
+def conversar(titulo, livro, atual, pedido, historico=(), modelo=None):
     """Eventos: {"passo"}, {"notas"}, {"custo"} e, no fim, {"resposta", "completo"}. Falhas levantam ErroAgente."""
     mesa = Mesa(livro)
-    mensagens = [{"role": h["papel"], "content": h["texto"]} for h in historico]
+    mensagens = [{"role": h["papel"], "content": h["texto"]} for h in historico if h["texto"].strip()]
     mensagens.append({"role": "user", "content": _contexto(titulo, livro, atual, (0, None)) + f"Pedido: {pedido}"})
     yield from _trabalhar(mesa, SISTEMA_CONVERSA, ferramentas_de_leitura(mesa) + ferramentas_de_conversa(mesa), mensagens, modelo)
 
 
-def revisar(titulo, livro, pagina, camadas, parte=(0, None), biblia="", ignoradas=(), norma="abnt", modelo=MODELO):
+def revisar(titulo, livro, pagina, camadas, parte=(0, None), biblia="", ignoradas=(), norma="abnt", modelo=None):
     """Revisa uma parte de uma página nas camadas pedidas. Mesmos eventos, mais {"biblia"} e {"fontes"}."""
     camadas = [i for i in CAMADAS if i in camadas and CAMADAS[i].ia]
     mesa = Mesa(livro)
@@ -482,55 +446,33 @@ def revisar(titulo, livro, pagina, camadas, parte=(0, None), biblia="", ignorada
     pedido = _contexto(titulo, livro, pagina, parte, extra) + "Revise a página aberta, só ela."
     yield from _trabalhar(mesa, SISTEMA_REVISAO.replace("{camadas}", instrucoes),
                           ferramentas_de_leitura(mesa) + ferramentas_de_revisao(mesa, pagina, camadas),
-                          [{"role": "user", "content": pedido}], modelo)
+                          [{"role": "user", "content": pedido}], modelo, pesquisar="fatos" in camadas)
 
 
-def _trabalhar(mesa, sistema, ferramentas, mensagens, modelo):
-    extras = {}
-    if modelo.startswith("claude-sonnet-5-6"):
-        # Se o filtro de segurança recusar um trecho por engano, outro modelo assume.
-        extras = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    final = None
+def _trabalhar(mesa, sistema, ferramentas, mensagens, modelo, pesquisar=False):
+    modelo = modelo or provedores.modelo_padrao()
+    provedor = provedores.do_modelo(modelo)
+    if not provedor.ligado():
+        raise ErroAgente(f"O {provedor.NOME} ainda não está ligado. Ponha a chave em Ajustes. A revisão sem IA funciona sem ela.")
+    ultima = None
     try:
-        for final in criar_cliente().beta.messages.tool_runner(
-            model=modelo,
-            max_tokens=16000,
-            max_iterations=MAX_RODADAS,
-            thinking={"type": "adaptive"},
-            output_config={"effort": "medium"},
-            cache_control={"type": "ephemeral"},
-            system=sistema,
-            tools=ferramentas,
-            messages=mensagens,
-            **extras,
-        ):
+        for rodada in provedor.rodar(modelo, sistema, ferramentas, mensagens, pesquisar):
+            if rodada.recado:
+                yield {"passo": rodada.recado}
+                continue
+            ultima = rodada
             yield from mesa.esvaziar()
-            if (valor := custo(modelo, final.usage)) is not None:
-                yield {"custo": valor}
-            usos = [b for b in final.content if b.type in ("tool_use", "server_tool_use") and b.name != "code_execution"]
-            for passo in dict.fromkeys(descrever(b, mesa.paginas) for b in usos):
+            if rodada.custo is not None:
+                yield {"custo": rodada.custo}
+            for passo in dict.fromkeys(descrever(nome, dados, mesa.paginas) for nome, dados in rodada.chamadas):
                 yield {"passo": passo}
-    except anthropic.RateLimitError as e:
-        raise ErroAgente("A IA está recebendo pedidos demais. Espere um minuto e tente de novo.") from e
-    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-        raise ErroAgente("A chave da IA foi recusada. Confira em Ajustes.") from e
-    except anthropic.APIConnectionError as e:
-        raise ErroAgente("Não consegui falar com a IA. Confira sua internet.") from e
-    except anthropic.APIStatusError as e:
-        if "credit balance" in str(e.message):
-            raise ErroAgente("Acabou o crédito da sua conta da API.") from e
-        if "web search" in str(e.message).lower():
-            raise ErroAgente("A busca na internet está desligada na sua conta da API. Ligue no Console da Anthropic "
-                             "ou desmarque Fontes e fatos.") from e
-        raise ErroAgente(f"A IA devolveu um erro ({e.status_code}). Tente de novo.") from e
-    except (anthropic.AnthropicError, TypeError) as e:
-        # O SDK falha assim quando não acha nenhuma credencial.
-        raise ErroAgente("A IA ainda não está ligada. Ponha a chave em Ajustes. A revisão sem IA funciona sem ela.") from e
+    except ErroAgente:
+        yield from mesa.esvaziar()  # o que já foi achado não se perde
+        raise
     yield from mesa.esvaziar()
-    if final is None or final.stop_reason == "refusal":
+    if ultima is None or ultima.fim == "recusado":
         raise ErroAgente("A IA se recusou a trabalhar neste trecho.")
-    resposta = "\n".join(b.text for b in final.content if b.type == "text").strip()
-    completo = final.stop_reason not in ("max_tokens", "tool_use", "pause_turn")
+    completo, resposta = ultima.fim == "pronto", ultima.texto.strip()
     if not completo:
         resposta = (resposta + "\nParei antes de terminar. Peça para eu continuar.").strip()
     yield {"resposta": resposta or "Terminei.", "completo": completo}

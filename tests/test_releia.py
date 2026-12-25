@@ -4,10 +4,9 @@ import json
 import os
 import shutil
 import zipfile
-from types import SimpleNamespace
 
-import anthropic
 import pytest
+from falsos import ClaudeFalso, GeminiFalso, pedir_ao_agente
 from fastapi.testclient import TestClient
 
 from releia.revisao import ia
@@ -174,36 +173,10 @@ def test_tela_marca_o_problema_no_paragrafo_certo():
 CHAT = {"modulo": "chat", "categoria": "Pedido no chat"}
 
 
-class RunnerFalso:
-    """Faz o papel do modelo: usa as ferramentas e responde."""
-
-    def __init__(self, chamadas, parada="end_turn"):
-        self.chamadas, self.parada, self.resultados = chamadas, parada, []
-
-    def __call__(self, **kw):
-        self.pedido = kw
-        ferramentas = {f.name: f for f in kw["tools"] if not isinstance(f, dict)}
-        uso = SimpleNamespace(input_tokens=1000, output_tokens=100)
-        yield SimpleNamespace(stop_reason="tool_use", usage=uso, content=[
-            SimpleNamespace(type="tool_use", name=n, input=a) for n, a in self.chamadas])
-        self.resultados = [ferramentas[n].call(args) for n, args in self.chamadas]
-        yield SimpleNamespace(stop_reason=self.parada, usage=uso, content=[SimpleNamespace(type="text", text="Pronto.")])
-
-
-def pedir_ao_agente(monkeypatch, runner, **extra):
-    monkeypatch.setattr(ia, "criar_cliente", lambda: SimpleNamespace(
-        beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=runner))))
-    r = TestClient(app, base_url="http://127.0.0.1").post("/api/agente", json={
-        "pedido": "Revise", "pagina": 0, "titulo": "L", **extra,
-        "paginas": [{"titulo": "Um", "blocos": [{"tipo": "titulo", "texto": "Um"}, {"tipo": "texto", "texto": "A gente fomos. Fim fim."}]},
-                    {"titulo": "Dois", "blocos": [{"tipo": "texto", "texto": "Marina saiu."}]}]})
-    assert r.status_code == 200
-    return [json.loads(x) for x in r.text.splitlines()]
-
-
-def test_agente_so_aceita_sugestao_que_existe_no_texto(monkeypatch):
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_agente_so_aceita_sugestao_que_existe_no_texto(monkeypatch, Falso):
     base = {"pagina": 0, "bloco": 1, "motivo": "Concordância"}
-    runner = RunnerFalso([
+    runner = Falso([
         ("buscar", {"texto": "marina"}), ("ler_pagina", {"pagina": 1}),
         ("trocar_trecho", base | {"trecho": "fomos", "novo": "foi"}),
         ("trocar_trecho", base | {"trecho": "inventado", "novo": "x"}),
@@ -213,15 +186,16 @@ def test_agente_so_aceita_sugestao_que_existe_no_texto(monkeypatch):
     ev = pedir_ao_agente(monkeypatch, runner)
     assert [e["passo"] for e in ev if "passo" in e] == ["Procurando “marina” no livro", "Lendo “Dois”", "Preparando sugestões"]
     assert [e["notas"] for e in ev if "notas" in e] == [[base | CHAT | {"tipo": "texto", "trecho": "fomos", "novo": "foi", "inicio": 8}]]
-    assert sum(e.get("custo", 0) for e in ev) == pytest.approx(0.0003)
+    assert sum(e.get("custo", 0) for e in ev) == pytest.approx(2 * Falso.rodada)
     assert ev[-1] == {"resposta": "Pronto.", "completo": True}
     assert "Marina saiu" in runner.resultados[0] and "Marina saiu" in runner.resultados[1]
     assert all(x.startswith("Erro") for x in runner.resultados[3:])
-    assert "A gente fomos" in runner.pedido["messages"][-1]["content"]
+    assert "A gente fomos" in runner.texto
 
 
-def test_conversa_so_propoe(monkeypatch):
-    runner = RunnerFalso([
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_conversa_so_propoe(monkeypatch, Falso):
+    runner = Falso([
         ("trocar_no_livro", {"de": "Marina", "para": "Ana", "motivo": "Pedido"}),
         ("inserir_paragrafos", {"pagina": 1, "depois_do_bloco": 0, "paragrafos": ["Um.", " "], "motivo": "Pedido"}),
         ("mudar_bloco", {"pagina": 0, "bloco": 1, "acao": "titulo", "motivo": "Pedido"}),
@@ -237,11 +211,13 @@ def test_conversa_so_propoe(monkeypatch):
     assert runner.resultados[-1].startswith("Erro")
 
 
-def test_agente_sem_chave_explica(monkeypatch):
-    def recusar(**_):
-        raise anthropic.AnthropicError("sem credencial")
-    assert "Ajustes" in pedir_ao_agente(monkeypatch, recusar)[-1]["erro"]
-    assert "recusou" in pedir_ao_agente(monkeypatch, RunnerFalso([], "refusal"))[-1]["erro"]
+@pytest.mark.parametrize("Falso", [ClaudeFalso, GeminiFalso])
+def test_agente_recusado_ou_sem_chave_explica(monkeypatch, Falso):
+    assert "recusou" in pedir_ao_agente(monkeypatch, Falso([], recusa=True))[-1]["erro"]
+    monkeypatch.setattr(Falso, "ligar", lambda *_: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    assert "Ajustes" in pedir_ao_agente(monkeypatch, Falso([]))[-1]["erro"]
 
 
 def test_env_nao_passa_por_cima(tmp_path, monkeypatch):
