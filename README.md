@@ -6,7 +6,7 @@ Programa de computador para revisar e consertar ebooks. Abre em janela própria,
 
 ## Instalar
 
-**No Windows:** na aba [Actions](https://github.com/lmegalhas/Releia/actions), abra a última execução que passou e baixe `Releia-Windows`, no fim da página (precisa estar logado no GitHub). Dentro do .zip está o `Releia-Instalador.exe`. Ele não pede senha de administrador e cria os atalhos. O programa não tem assinatura digital, então o Windows pode mostrar um aviso.
+**No Windows 10 ou 11, de 64 bits:** baixe o [Releia-Instalador.exe](https://github.com/lmegalhas/Releia/releases/latest/download/Releia-Instalador.exe) e rode. As versões ficam em [Releases](https://github.com/lmegalhas/Releia/releases). Ele não pede senha de administrador e cria os atalhos. O programa não tem assinatura digital, então o Windows pode mostrar um aviso.
 
 **Com Python 3.10 ou mais novo:**
 
@@ -109,5 +109,7 @@ Os testes com o EPUBCheck, o validador oficial, precisam de Java e são pulados 
 | `empacotar/` | programa e instalador do Windows, e o teste que usa o programa instalado |
 
 Uma camada nova é um arquivo em `releia/revisao/` e uma linha na lista de `releia/revisao/__init__.py`; ela aparece sozinha na tela.
+
+Para publicar uma versão, mude o número em `pyproject.toml`, escreva o trecho dela em `NOVIDADES.md` e envie para o `main`. Se os testes passarem, o instalador aparece sozinho em Releases.
 
 Variáveis opcionais: `RELEIA_LIVROS` (pasta dos livros), `RELEIA_DADOS` (pasta dos ajustes), `RELEIA_MODELO` (modelo da IA), `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`. Elas também podem ficar num arquivo `.env` na pasta de onde você abre o Releia.

@@ -44,3 +44,32 @@ jobs:
         with: {name: telas, path: dist/*.png, if-no-files-found: ignore}
       - uses: actions/upload-artifact@v4
         with: {name: Releia-Windows, path: dist/Releia-Instalador.exe}
+
+  # Versão nova no pyproject.toml vira uma página em Releases. Versão já publicada não é tocada.
+  publicar:
+    needs: [testes, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ver se a versão é nova
+        id: ver
+        run: |
+          versao=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          if gh release view "v$versao" > /dev/null 2>&1; then echo "A v$versao já está publicada."; else echo "nova=sim" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.ver.outputs.nova == 'sim'
+        with: {name: Releia-Windows}
+      - name: Publicar
+        if: steps.ver.outputs.nova == 'sim'
+        env:
+          VERSAO: ${{ steps.ver.outputs.versao }}
+        run: |
+          awk -v titulo="## $VERSAO" '/^## /{dentro = ($0 == titulo); next} dentro' NOVIDADES.md > notas.md
+          grep -q '[^[:space:]]' notas.md || { echo "Falta o trecho da $VERSAO em NOVIDADES.md."; exit 1; }
+          gh release create "v$VERSAO" Releia-Instalador.exe --target "$GITHUB_SHA" --title "Releia $VERSAO" --notes-file notas.md
