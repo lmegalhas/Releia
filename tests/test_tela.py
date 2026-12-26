@@ -13,7 +13,7 @@ def test_arquivos_da_tela():
     c = TestClient(app, base_url="http://127.0.0.1")
     for nome, tipo in [("tela.js", "text/javascript"), ("estilo.css", "text/css"), ("icones.svg", "image/svg+xml"), ("fontes/literata.woff2", "font/woff2")]:
         r = c.get("/web/" + nome)
-        assert r.headers["content-type"].startswith(tipo) and r.headers["cache-control"] == "no-cache"
+        assert r.headers["content-type"].startswith(tipo) and r.headers["cache-control"] == "no-store"
         assert c.get("/web/" + nome, headers={"If-None-Match": r.headers["etag"]}).status_code == 304
     assert c.get("/api/exemplo/capa").content.startswith(b"\x89PNG")
 

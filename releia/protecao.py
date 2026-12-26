@@ -61,9 +61,8 @@ class Protecao:
             if mensagem["type"] == "http.response.start":
                 cabecalhos = MutableHeaders(scope=mensagem)
                 cabecalhos.update(CABECALHOS)
-                if scope["path"].startswith("/web/"):
-                    # Depois de atualizar o Releia, a janela não pode misturar a tela nova com arquivos antigos.
-                    cabecalhos["Cache-Control"] = "no-cache"
+                # Depois de atualizar o Releia, a janela não pode misturar a tela nova com arquivos antigos.
+                cabecalhos["Cache-Control"] = "no-store"
             await send(mensagem)
 
         await self.app(scope, receive, enviar)

@@ -1,6 +1,7 @@
 """`python -m releia` ou o programa instalado: abre a janela do Releia."""
 
 import logging
+import os
 import sys
 
 from . import dados
@@ -43,7 +44,7 @@ def main():
         return 1
     try:
         from .janela import abrir
-        abrir(next((a for a in sys.argv[1:] if not a.startswith("-")), None))
+        abrir(next((os.path.abspath(a) for a in sys.argv[1:] if not a.startswith("-")), None))
     except Exception as e:
         logging.exception("O programa parou")
         recado(f"O Releia não conseguiu abrir.\n\n{e}\n\nOs detalhes estão em {dados.pasta() / 'releia.log'}")
@@ -51,5 +52,15 @@ def main():
     return 0
 
 
+def sair(codigo: int):
+    """Encerra na hora. A esta altura está tudo gravado, e no Windows a saída comum pode ficar presa no componente da janela."""
+    logging.shutdown()
+    os._exit(codigo)
+
+
+def programa():
+    sair(main())
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    programa()

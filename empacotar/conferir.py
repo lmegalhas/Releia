@@ -78,6 +78,17 @@ def confirmar_salvar_como():
     u.PostMessageW(dialogo, 0x0111, 1, 0)
 
 
+def medir_janela():
+    import ctypes
+    from ctypes import wintypes
+    u, r = ctypes.windll.user32, wintypes.RECT()
+    janela = esperar(lambda: u.FindWindowW(None, "O farol da ilha torta · Releia"), 10, "o título da janela")
+    u.GetWindowRect(janela, ctypes.byref(r))
+    tela = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    print("Janela:", (r.left, r.top, r.right, r.bottom), "na tela de", tela)
+    assert r.right - r.left <= tela[0] and r.bottom - r.top <= tela[1], "A janela não cabe na tela."
+
+
 def fechar_janela(programa):
     if WINDOWS:
         subprocess.run(["taskkill", "/PID", str(programa.pid)], check=True)  # sem /F: é o mesmo que clicar no X
@@ -95,10 +106,12 @@ def fechar_janela(programa):
 def usar(comando, base: Path, foto=None):
     livros, dados = base / "livros", base / "dados"
     ambiente = {**os.environ, "RELEIA_DADOS": str(dados), "RELEIA_LIVROS": str(livros), "RELEIA_PORTA_DE_TESTE": PORTA}
-    inicio, programa = time.time(), subprocess.Popen(comando, env=ambiente)
+    # Dois cliques impacientes no atalho: só um fica aberto.
+    inicio, dois = time.time(), [subprocess.Popen(comando, env=ambiente) for _ in range(2)]
+    programa = dois[0]
     try:
         def achar_tela():
-            assert programa.poll() is None, "O programa fechou sozinho."
+            assert any(x.poll() is None for x in dois), "O programa fechou sozinho."
             try:
                 with sem_proxy.open(f"http://127.0.0.1:{PORTA}/json", timeout=2) as r:
                     return next((x["webSocketDebuggerUrl"] for x in json.load(r) if x["url"].startswith("http://127.0.0.1:")), None)
@@ -108,6 +121,11 @@ def usar(comando, base: Path, foto=None):
         p.esperar("document.readyState === 'complete' && document.getElementById('exemplo')?.checkVisibility()")
         print(f"A janela abriu em {time.time() - inicio:.1f} s.")
 
+        esperar(lambda: any(x.poll() is not None for x in dois), 30, "o segundo programa dar lugar ao primeiro")
+        assert sorted(str(x.poll()) for x in dois) == ["0", "None"], [x.poll() for x in dois]
+        programa = next(x for x in dois if x.poll() is None)
+        print("Aberto duas vezes seguidas, ficou uma janela só.")
+
         p.clicar("#exemplo")
         p.esperar("!document.getElementById('editor').hidden || document.getElementById('erro-inicio').textContent")
         assert p.js("!document.getElementById('editor').hidden"), p.js("document.getElementById('erro-inicio').textContent")
@@ -116,6 +134,8 @@ def usar(comando, base: Path, foto=None):
         esperar(lambda: (pasta / "edicao.json").exists() and " sim " in (pasta / "edicao.json").read_text("utf-8"), 15, "salvar o livro no disco")
         p.esperar("document.getElementById('estado').innerText.includes('Salvo no computador')")
         print("Livro no disco:", sorted(a.name for a in pasta.iterdir()))
+        if WINDOWS:
+            medir_janela()
         if foto:
             time.sleep(1)
             if WINDOWS:
@@ -164,8 +184,9 @@ def usar(comando, base: Path, foto=None):
             print("Na tela:", p.js("[document.hasFocus(), document.getElementById('estado').innerText, document.getElementById('recado').innerText, document.querySelector('#papel p')?.innerText].join(' | ')"))
         raise
     finally:
-        if programa.poll() is None:
-            programa.kill()
+        for x in dois:
+            if x.poll() is None:
+                x.kill()
         registro = dados / "releia.log"
         if registro.exists() and registro.stat().st_size:
             print("releia.log:", registro.read_text("utf-8")[-4000:])

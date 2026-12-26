@@ -35,5 +35,4 @@ def inicio():
     # As preferências vão junto com a página, para a tela já abrir do jeito que a pessoa deixou.
     pagina = (WEB / "index.html").read_text("utf-8")
     preferencias = escape(json.dumps(dados.ler(PREFERENCIAS) or {}, ensure_ascii=False))
-    return HTMLResponse(pagina.replace('name="preferencias" content="{}"', f'name="preferencias" content="{preferencias}"'),
-                        headers={"Cache-Control": "no-store"})
+    return HTMLResponse(pagina.replace('name="preferencias" content="{}"', f'name="preferencias" content="{preferencias}"'))

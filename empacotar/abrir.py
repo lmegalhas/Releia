@@ -1,3 +1,3 @@
-from releia.__main__ import main
+from releia.__main__ import programa
 
-main()
+programa()

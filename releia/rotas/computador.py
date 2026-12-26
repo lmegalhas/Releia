@@ -191,4 +191,4 @@ async def avisos():
                     yield ": oi\n\n"
         finally:
             computador.ouvintes.discard(meu)
-    return StreamingResponse(correr(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+    return StreamingResponse(correr(), media_type="text/event-stream")

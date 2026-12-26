@@ -144,16 +144,17 @@ def test_fechar_espera_a_tela_guardar(monkeypatch):
     for nome in ("salvar_como", "fechar", "mostrar", "mudar_titulo"):
         monkeypatch.setattr(computador, nome, None)
     fechadas = []
-    w = types.SimpleNamespace(events=types.SimpleNamespace(closing=Evento(), resized=Evento(), maximized=Evento(), restored=Evento()),
+    w = types.SimpleNamespace(events=types.SimpleNamespace(closing=Evento(), resized=Evento(), minimized=Evento(), maximized=Evento(), restored=Evento()),
                               destroy=lambda: fechadas.append(1), set_title=None)
-    j = janela.Janela(types.SimpleNamespace(create_window=lambda *a, **k: w), "http://127.0.0.1/")
-    avisos = []
+    j = janela.Janela(types.SimpleNamespace(create_window=lambda *a, **k: w), "chave")
+    monkeypatch.setattr(janela.faulthandler, "dump_traceback_later", lambda *a, **k: vigia.append(k["exit"]))
+    vigia, avisos = [], []
     monkeypatch.setattr(computador, "avisar", lambda x: avisos.append(x) or True)
     assert j.ao_fechar() is False and avisos == ["fechar"]
     computador.fechar(False)
     assert not fechadas and j.ao_fechar() is False
     computador.fechar(True)
-    assert fechadas and j.ao_fechar() is True
+    assert fechadas and not vigia and j.ao_fechar() is True and vigia == [True]
     # Tela travada: o segundo clique, depois de um tempo, fecha.
     j.pode_fechar, j.esperando_desde = False, janela.time.time() - 5
     assert j.ao_fechar() is True
@@ -161,6 +162,27 @@ def test_fechar_espera_a_tela_guardar(monkeypatch):
     j.esperando_desde = None
     monkeypatch.setattr(computador, "avisar", lambda x: False)
     assert j.ao_fechar() is True
+
+
+def test_salvar_como_nunca_passa_por_cima_sem_perguntar(tmp_path):
+    escolhido = [str(tmp_path / "livro")]
+    falsa = types.SimpleNamespace(w=types.SimpleNamespace(create_file_dialog=lambda *a, **k: escolhido), webview=types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=30)))
+    assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro.epub"
+    (tmp_path / "livro.epub").write_bytes(b"meu")
+    assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro (2).epub"
+    escolhido[0] = str(tmp_path / "livro.EPUB")
+    assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro.EPUB"
+    falsa.w.create_file_dialog = lambda *a, **k: None
+    assert janela.Janela.salvar_como(falsa, "x.epub") is None
+
+
+def test_um_programa_por_vez():
+    t = janela.pegar_trava()
+    assert t and janela.pegar_trava() is None
+    t.close()
+    outra = janela.pegar_trava()
+    assert outra
+    outra.close()
 
 
 def test_recado_velho_nao_impede_de_abrir():

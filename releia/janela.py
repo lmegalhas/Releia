@@ -5,6 +5,7 @@ com o Python por um endereço interno deste computador, em porta sorteada e com 
 janela tem. Nada fica acessível para o navegador nem para a rede.
 """
 
+import faulthandler
 import json
 import logging
 import os
@@ -13,12 +14,15 @@ import sys
 import threading
 import time
 import urllib.request
+from html import escape
 from pathlib import Path
 
 from . import biblioteca, computador, dados, protecao
 
 NOME, ABERTO, TAMANHO = "Releia", "aberto.json", "janela.json"
 MENOR = (640, 420)
+ESPERA = """<title>Releia</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#f9fbfd;color:#444746;font:17px 'Segoe UI',system-ui,sans-serif">
+<p style="max-width:30em;padding:24px;line-height:1.5">%s</p>"""
 log = logging.getLogger("releia")
 
 
@@ -35,6 +39,23 @@ def chamar_o_que_ja_esta_aberto(arquivo: str | None) -> bool:
         return True
     except (OSError, ValueError):
         return False  # o programa foi derrubado e deixou o recado para trás
+
+
+def pegar_trava():
+    """Só um Releia por vez usa a pasta de ajustes. O sistema solta a trava sozinho se o programa cair."""
+    f = open(dados.pasta() / "aberto.trava", "ab")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
 
 
 def ligar_servidor() -> int:
@@ -56,29 +77,36 @@ def ligar_servidor() -> int:
 
 
 class Janela:
-    def __init__(self, webview, endereco: str):
-        self.webview, self.pode_fechar, self.esperando_desde = webview, False, None
+    def __init__(self, webview, chave: str):
+        self.webview, self.pode_fechar, self.esperando_desde, self.minimizada, self.registro = webview, False, None, False, None
         t = dados.ler(TAMANHO) or {}
         self.largura, self.altura, self.cheia = max(MENOR[0], t.get("largura", 1360)), max(MENOR[1], t.get("altura", 860)), bool(t.get("cheia"))
-        self.endereco = endereco
-        self.w = w = webview.create_window(NOME, html="<title>Releia</title>", width=self.largura, height=self.altura, maximized=self.cheia, min_size=MENOR,
+        self.chave = chave
+        self.w = w = webview.create_window(NOME, html=ESPERA % "Abrindo o Releia…", width=self.largura, height=self.altura, maximized=self.cheia, min_size=MENOR,
                                            background_color="#F9FBFD", text_select=True, zoomable=True)
         w.events.closing += self.ao_fechar
         w.events.resized += self.ao_mudar_tamanho
-        w.events.maximized += lambda: setattr(self, "cheia", True)
-        w.events.restored += lambda: setattr(self, "cheia", False)
+        w.events.minimized += lambda: self.ao_mudar_estado(minimizada=True)
+        w.events.maximized += lambda: self.ao_mudar_estado(cheia=True)
+        w.events.restored += lambda: self.ao_mudar_estado(cheia=False)
         computador.salvar_como, computador.fechar = self.salvar_como, self.fechar
         computador.mostrar, computador.mudar_titulo = self.mostrar, w.set_title
 
     def carregar(self):
-        """Roda quando a janela já existe."""
+        """Roda com a janela já na tela: carregar o resto do programa leva alguns segundos."""
         self.w.events.loaded.wait(20)
         if sys.platform == "win32":
             try:
                 self.acertar_windows()
             except Exception:
                 log.exception("A janela abriu sem os acertos do Windows")
-        self.w.load_url(self.endereco)
+        try:
+            porta = ligar_servidor()
+            dados.gravar(ABERTO, {"porta": porta, "chave": self.chave})
+            self.w.load_url(f"http://127.0.0.1:{porta}/?chave={self.chave}")
+        except Exception as e:
+            log.exception("O programa não carregou")
+            self.w.load_html(ESPERA % escape(f"O Releia não conseguiu abrir. {e} Os detalhes estão em {dados.pasta() / 'releia.log'}"))
 
     def acertar_windows(self):
         from System import Action
@@ -97,6 +125,11 @@ class Janela:
                 form.Location = Point(livre.X + (livre.Width - largura) // 2, livre.Y + (livre.Height - altura) // 2)
         form.Invoke(Action(acertar))
 
+    def ao_mudar_estado(self, cheia=None, minimizada=False):
+        self.minimizada = minimizada
+        if cheia is not None:
+            self.cheia = cheia
+
     def ao_mudar_tamanho(self, largura, altura):
         if not self.cheia and largura >= MENOR[0] and altura >= MENOR[1]:  # minimizada, ela diz um tamanho minúsculo
             self.largura, self.altura = int(largura), int(altura)
@@ -104,9 +137,16 @@ class Janela:
     def ao_fechar(self):
         """Pede para a tela guardar o que falta. Um segundo clique em fechar, depois de um tempo, fecha de qualquer jeito."""
         if self.pode_fechar or (self.esperando_desde and time.time() - self.esperando_desde > 4):
-            return True
+            return self.encerrar()
         self.esperando_desde = self.esperando_desde or time.time()
-        return not computador.avisar("fechar")
+        return False if computador.avisar("fechar") else self.encerrar()
+
+    def encerrar(self):
+        """Daqui em diante está tudo salvo. Se o sistema prender o programa na saída, ele se encerra sozinho e anota onde parou."""
+        if not self.registro:
+            self.registro = open(dados.pasta() / "releia.log", "ab")
+            faulthandler.dump_traceback_later(8, exit=True, file=self.registro)
+        return True
 
     def fechar(self, agora: bool):
         self.esperando_desde = None  # a tela respondeu: não está travada
@@ -115,7 +155,8 @@ class Janela:
             self.w.destroy()
 
     def mostrar(self):
-        self.w.restore()
+        if self.minimizada:
+            self.w.maximize() if self.cheia else self.w.restore()
         self.w.show()
         self.w.on_top = True
         self.w.on_top = False
@@ -129,12 +170,25 @@ class Janela:
         caminho = r if isinstance(r, str) else r[0] if r else None
         if not caminho:
             return None
-        return Path(caminho) if Path(caminho).suffix.lower() == final.lower() else Path(caminho + final)
+        if Path(caminho).suffix.lower() == final.lower():
+            return Path(caminho)
+        # Com o final completado aqui, o sistema não perguntou se podia substituir: nunca passa por cima.
+        p, n = Path(caminho + final), 2
+        while p.exists():
+            p, n = Path(f"{caminho} ({n}){final}"), n + 1
+        return p
 
 
 def abrir(arquivo: str | None = None):
-    if chamar_o_que_ja_esta_aberto(arquivo):
-        return
+    trava, limite = pegar_trava(), time.time() + 25
+    while not trava:
+        # O outro pode ainda estar abrindo, como em dois cliques seguidos no atalho.
+        if chamar_o_que_ja_esta_aberto(arquivo):
+            return
+        if time.time() > limite:
+            raise RuntimeError("Ele já está aberto, mas não responde. Encerre o Releia no Gerenciador de Tarefas e tente de novo.")
+        time.sleep(0.3)
+        trava = pegar_trava()
     import webview
 
     webview.settings["ALLOW_FILE_URLS"] = False
@@ -142,11 +196,11 @@ def abrir(arquivo: str | None = None):
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(porta_de_teste)
     biblioteca.pasta()
     computador.pedir_para_abrir(arquivo)
-    chave, porta = protecao.trancar(), ligar_servidor()
-    dados.gravar(ABERTO, {"porta": porta, "chave": chave})
-    j = Janela(webview, f"http://127.0.0.1:{porta}/?chave={chave}")
+    j = Janela(webview, protecao.trancar())
     try:
-        webview.start(j.carregar, gui="edgechromium" if sys.platform == "win32" else None)
+        # A pasta da janela guarda só o que o componente cria para si; fixa, o programa abre mais rápido.
+        webview.start(j.carregar, gui="edgechromium" if sys.platform == "win32" else None, private_mode=False, storage_path=str(dados.pasta() / "janela"))
     finally:
         dados.gravar(TAMANHO, {"largura": j.largura, "altura": j.altura, "cheia": j.cheia})
         dados.apagar(ABERTO)
+        trava.close()

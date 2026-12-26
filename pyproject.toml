@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.gui-scripts]
-releia = "releia.__main__:main"
+releia = "releia.__main__:programa"
 
 [project.optional-dependencies]
 dev = ["pytest", "epubcheck", "pypdf"]
