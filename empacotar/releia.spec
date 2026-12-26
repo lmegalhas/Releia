@@ -1,4 +1,4 @@
-# Gera o programa de dois cliques: pyinstaller empacotar/releia.spec
+# Gera a pasta dist/Releia com o programa: pyinstaller empacotar/releia.spec
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 raiz = SPECPATH + "/.."
@@ -11,5 +11,6 @@ dados += collect_data_files("docx", include_py_files=True)
 
 a = Analysis([f"{raiz}/empacotar/abrir.py"], pathex=[raiz], datas=dados,
              hiddenimports=collect_submodules("releia") + collect_submodules("uvicorn"),
-             excludes=["tkinter", "pytest", "epubcheck", "pypdf"])
-exe = EXE(PYZ(a.pure), a.scripts, a.binaries, a.datas, name="Releia", console=True, upx=False)
+             excludes=["tkinter", "pytest", "epubcheck", "pypdf", "websocket"])
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Releia", icon=f"{raiz}/empacotar/releia.ico", console=False, upx=False)
+COLLECT(exe, a.binaries, a.datas, name="Releia", upx=False)

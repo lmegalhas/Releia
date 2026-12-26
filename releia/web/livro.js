@@ -110,7 +110,7 @@ export async function abrir(arquivo, guardado) {
       const conferir = L.livro.ocorrencias.find(o => !o.corrigido && o.arquivo && pagina(o.arquivo));
       L.atual = conferir?.arquivo ?? L.livro.paginas[0]?.arquivo ?? null;
     }
-    gaveta.guardarArquivo(L.id, L.original, L.fonte).catch(() => {});
+    gaveta.livroAberto(L.id, L.original, L.fonte, !!guardado?.noDisco);
     guardarLogo();
     return true;
   } catch (e) {
@@ -135,16 +135,22 @@ export function guardarLogo() {
   relogio = setTimeout(guardarJa, 600);
 }
 export const salvos = () => Object.fromEntries(Object.keys(SALVOS).map(k => [k, k === "conversa" ? L.conversa.filter(f => !f.pensando) : L[k]]));
+// Devolve false se o computador não deixou gravar.
 export async function guardarJa() {
   clearTimeout(relogio);
   relogio = null;
-  if (!L.livro) return;
+  if (!L.livro) return true;
   const deste = L.id;
   try {
-    await gaveta.guardar({id: L.id, ...salvos()}, {id: L.id, data: Date.now(), titulo: L.livro.ficha.title, capa: L.livro.capa});
-    if (deste === L.id && !relogio) estado("Salvo no navegador", "cloud_done");
-  } catch {
-    if (deste === L.id) estado("Não deu para salvar aqui. Baixe o projeto em Publicar.", "cloud_off");
+    await gaveta.guardar({id: L.id, data: Date.now(), titulo: L.livro.ficha.title, capa: L.livro.capa}, salvos());
+    if (deste === L.id && !relogio) estado("Salvo no computador", "computer");
+    return true;
+  } catch (e) {
+    if (deste === L.id) {
+      estado(`Não deu para salvar. ${e.message}`, "warning");
+      relogio ||= setTimeout(guardarJa, 5000);
+    }
+    return false;
   }
 }
 addEventListener("visibilitychange", () => { if (document.hidden && L.livro) { sincronizar(); if (relogio) guardarJa(); } });

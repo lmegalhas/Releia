@@ -10,6 +10,7 @@ import {desenharCapa} from "./capitulos.js";
 import {fecharRodada} from "./versoes.js";
 import {desempacotar} from "./projeto.js";
 import {abrirDoDrive} from "./drive.js";
+import {abrirPasta, fecharPrograma, livroPedido, titulo} from "./computador.js";
 import "./notas.js";
 import "./revisao.js";
 import "./chat.js";
@@ -34,37 +35,41 @@ async function abrirLivro(arquivo, guardado) {
 
 async function desenharEstante() {
   let lista = [];
-  try { lista = await gaveta.listar(); } catch { /* navegação privada: sem estante */ }
+  try { lista = await gaveta.listar(); } catch (e) { erro(e.message); }
   const achar = limpar($("achar-livro").value).toLocaleLowerCase("pt-BR"), todos = lista.length;
   lista = lista.filter(g => g.titulo.toLocaleLowerCase("pt-BR").includes(achar));
-  $("estante-vazia").textContent = todos && !lista.length ? "Nenhum livro com esse nome."
-    : todos ? "Os livros ficam guardados só neste navegador. Para ter uma cópia, abra o livro e baixe o projeto em Publicar."
-    : "Os livros que você abrir aparecem aqui. Eles ficam guardados só neste navegador.";
+  $("estante-vazia").replaceChildren(todos && !lista.length ? "Nenhum livro com esse nome."
+    : todos ? "Os livros ficam salvos neste computador, cada um na sua pasta. " : "Os livros que você abrir aparecem aqui e ficam salvos neste computador. ",
+    botao("Abrir a pasta", () => abrirPasta("livros"), "discreto", "folder_open"));
   $("estante").replaceChildren(...lista.map(g => {
     const b = botao("", async () => {
-      const x = await gaveta.pegar(g.id);
-      if (x) abrirLivro(x.arquivo, x);
+      try { const x = await gaveta.pegar(g.id); await abrirLivro(x.arquivo, x); }
+      catch (e) { erro(e.message); desenharEstante(); }
     }, "capa");
     b.title = g.titulo;
     b.setAttribute("aria-label", `Abrir ${g.titulo}`);
     desenharCapa(b, g.capa, g.titulo);
     const t = botaoIcone("delete", `Tirar ${g.titulo} da lista`, async () => {
-      if (!await perguntar("Tirar o livro da lista", [{texto: `“${g.titulo}”, as edições e as versões dele saem deste navegador. Não dá para desfazer. Se quiser uma cópia, abra o livro e baixe o projeto em Publicar.`}], "Tirar")) return;
-      await gaveta.apagar(g.id);
+      if (!await perguntar("Tirar o livro da lista", [{texto: `A pasta de “${g.titulo}” vai para a Lixeira do computador, com o original, as edições e as versões.`}], "Tirar")) return;
+      try { await gaveta.apagar(g.id); } catch (e) { erro(e.message); }
       desenharEstante();
     }, "icone tirar");
     return com(criar("div", "guardado"), b, com(criar("div", "pe"), com(criar("div"), criar("strong", "", g.titulo), criar("small", "", quando(g.data))), t));
   }));
 }
-$("voltar").onclick = async () => {
-  if (L.ocupado) return;
+// Fecha o livro, com tudo gravado. Devolve false se não deu para gravar e a pessoa preferiu ficar.
+async function largarLivro() {
+  if (L.ocupado) return false;
   sincronizar();
-  fecharRodada();
-  await guardarJa();
+  if (L.livro) fecharRodada();
+  return await guardarJa() || !!await perguntar("Não deu para salvar", [{texto: $("estado").textContent}, {texto: "Se continuar, as últimas mudanças se perdem."}], "Continuar sem salvar");
+}
+$("voltar").onclick = async () => {
+  if (!await largarLivro()) return;
   fechar();
   $("editor").hidden = $("flutuante").hidden = true;
   $("inicio").hidden = false;
-  document.title = "Releia";
+  titulo("Releia");
   desenharEstante();
 };
 
@@ -112,5 +117,25 @@ addEventListener("keydown", e => {
   if (atalhos[k] && (!campo || k === "s")) { e.preventDefault(); atalhos[k](e); }
 });
 
+// Dois cliques num arquivo do computador, com o programa fechado ou já aberto.
+async function abrirPedido() {
+  try {
+    const a = await livroPedido();
+    if (!a) return;
+    if (!$("editor").hidden) await $("voltar").onclick();
+    if (!$("inicio").hidden) await abrirLivro(a);
+  } catch (e) { erro(e.message); }
+}
+ouvir("janela-abrir", abrirPedido);
+ouvir("janela-fechar", async () => {
+  await fecharPrograma(false).catch(() => {});
+  if (L.ocupado) {
+    if (!await perguntar("Fechar agora?", [{texto: "O Releia ainda está trabalhando neste livro. O que já estava pronto fica salvo."}], "Fechar assim mesmo")) return;
+    await guardarJa();
+  } else if (!await largarLivro()) return;
+  fecharPrograma(true).catch(e => erro(e.message));
+});
+
 desenharEstante();
 atualizarServidor().catch(e => erro(e.message));
+abrirPedido();

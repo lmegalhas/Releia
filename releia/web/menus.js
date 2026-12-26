@@ -6,6 +6,7 @@ import {L, editavel, pagina, palavras, textoBloco} from "./livro.js";
 import {atalhos, por, selecao} from "./pagina.js";
 import {abrirPainel, mostrar, visivel} from "./abas.js";
 import {etiqueta} from "./notas.js";
+import {abrirPasta} from "./computador.js";
 
 const caixa = $("menu"), barra = $("menus");
 let dono = null, guardada = null;
@@ -92,7 +93,7 @@ const MENUS = {
   Arquivo: () => [
     {nome: "Voltar para os seus livros", icone: "library_books", fazer: clicar("voltar")}, null,
     {nome: "Ficha do livro", icone: "description", fazer: clicar("ficha")}, {nome: "Trocar a capa", icone: "image", fazer: clicar("capa")}, null,
-    {nome: "Versões do livro", icone: "history", fazer: clicar("versoes")}, {nome: "Salvar agora", icone: "save", tecla: tecla("Ctrl+S"), fazer: atalhos.s}, null,
+    {nome: "Versões do livro", icone: "history", fazer: clicar("versoes")}, {nome: "Abrir a pasta dos livros", icone: "folder_open", fazer: () => abrirPasta("livros")}, {nome: "Salvar agora", icone: "save", tecla: tecla("Ctrl+S"), fazer: atalhos.s}, null,
     {nome: "Publicar em EPUB, PDF ou Word", icone: "publish", fazer: clicar("publicar")}],
   Editar: () => [ferramenta("[data-f=desfazer]"), ferramenta("[data-f=refazer]"), null,
     {nome: "Buscar e substituir", icone: "search", tecla: tecla("Ctrl+F"), fazer() { abrirPainel("busca"); $("procurado").select(); }}],

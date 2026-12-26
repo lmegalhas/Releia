@@ -1,8 +1,9 @@
 // Versões: fotos da lista de edições. Como o original nunca muda, voltar é só trocar a lista.
 
 import * as M from "./modelo.js";
-import {$, avisar, baixarArquivo, botao, com, criar, janela, novoId, perguntar, plural, quando, rotular} from "./base.js";
+import {$, avisar, botao, com, criar, erro, janela, novoId, perguntar, plural, quando, rotular} from "./base.js";
 import {L, consertar, editavel, noServidor, sincronizar, textoBloco} from "./livro.js";
+import {salvarArquivo} from "./computador.js";
 import {reancorar} from "./notas.js";
 
 const MAXIMO = 60;
@@ -84,7 +85,7 @@ export function abrirVersoes() {
         comparar(v, dif);
       }, "discreto", "compare");
       acoes.append(ver, botao("Voltar para esta", () => { j.fechar(); voltarPara(v); }, "discreto", "history"));
-      if (v === original) acoes.append(botao("Baixar o arquivo original", () => baixarArquivo(L.fonte || L.original, (L.fonte || L.original).name), "discreto", "download"));
+      if (v === original) acoes.append(botao("Salvar uma cópia do original", () => salvarArquivo(L.fonte || L.original, (L.fonte || L.original).name).catch(e => erro(e.message)), "discreto", "save"));
       else acoes.append(botao("Apagar", () => { L.versoes = L.versoes.filter(x => x !== v); j.redesenhar(); }, "discreto", "delete"));
       lista.append(com(criar("li", v.auto === false || v === original ? "marcada" : ""), criar("strong", "", v.nome),
         criar("span", "motivo", v.hora ? `${quando(v.hora)}, ${plural(v.operacoes.length, "edição", "edições")}` : "Como você enviou, sem nenhuma edição. Nunca é alterado nem apagado."), acoes, dif));

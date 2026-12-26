@@ -1,6 +1,6 @@
 [project]
 name = "releia"
-version = "0.2.0"
+version = "0.3.0"
 description = "Editor de ebooks com revisão em camadas: a IA propõe, o autor decide"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -8,14 +8,16 @@ dependencies = [
     "fastapi", "uvicorn", "python-multipart", "lxml", "anthropic>=2",
     "reportlab", "pyphen", "python-docx", "pillow",  # exportar e importar
     "cryptography", "httpx2",  # Google Drive
+    "pywebview>=6", "send2trash",  # janela e Lixeira
 ]
 
-[project.scripts]
+[project.gui-scripts]
 releia = "releia.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest", "epubcheck", "pypdf"]
-exe = ["pyinstaller"]
+linux = ["pywebview[pyside6]"]  # no Windows e no Mac, a janela usa o que já vem no sistema
+exe = ["pyinstaller", "websocket-client"]
 
 [build-system]
 requires = ["setuptools>=68"]

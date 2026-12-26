@@ -4,6 +4,7 @@ import {L, acrescentar, mudarFicha, mudou, pagina, palavras, textoBloco} from ".
 import {escolher, por} from "./pagina.js";
 import {abertas, mostrarLugar} from "./notas.js";
 import {ver} from "./abas.js";
+import {titulo} from "./computador.js";
 import {abrirMenu} from "./menus.js";
 
 export function desenharCapa(el, capa, titulo) {
@@ -19,7 +20,7 @@ function desenhar() {
   for (const n of abertas()) porArquivo.set(n.arquivo, (porArquivo.get(n.arquivo) || 0) + 1);
   for (const o of L.livro.ocorrencias) if (!o.corrigido) porArquivo.set(o.arquivo, (porArquivo.get(o.arquivo) || 0) + 1);
   if (document.activeElement !== $("titulo")) $("titulo").value = L.livro.ficha.title;
-  document.title = `${L.livro.ficha.title} · Releia`;
+  titulo(`${L.livro.ficha.title} · Releia`);
   desenharCapa($("capa"), L.livro.capa, L.livro.ficha.title);
   $("ficha").setAttribute("aria-current", L.atual === null);
   $("pilha").replaceChildren(...ps.map((p, n) => {

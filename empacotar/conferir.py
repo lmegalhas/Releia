@@ -1,51 +1,178 @@
-"""Abre o programa pronto, exporta o livro de exemplo nos três formatos e confere se saiu arquivo."""
+"""Usa o programa pronto como uma pessoa usaria, na janela de verdade, e confere o que ficou no disco.
 
+    python empacotar/conferir.py "C:\\...\\Releia.exe"
+"""
+
+import base64
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
-import uuid
+from pathlib import Path
 
-URL = "http://127.0.0.1:8000"
+import websocket
 
-
-def pedir(caminho, campos=None):
-    corpo, cabecalhos = None, {}
-    if campos:
-        limite = uuid.uuid4().hex
-        corpo = b""
-        for nome, valor in campos.items():
-            arquivo = '; filename="livro.epub"' if isinstance(valor, bytes) else ""
-            corpo += f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"{arquivo}\r\n\r\n'.encode()
-            corpo += (valor if isinstance(valor, bytes) else valor.encode()) + b"\r\n"
-        corpo += f"--{limite}--\r\n".encode()
-        cabecalhos = {"Content-Type": f"multipart/form-data; boundary={limite}"}
-    with urllib.request.urlopen(urllib.request.Request(URL + caminho, corpo, cabecalhos), timeout=60) as r:
-        return r.read()
+PORTA, WINDOWS = "9333", sys.platform == "win32"
+sem_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+EXPORTAR = """(async formato => {
+  const f = new FormData();
+  f.append("arquivo", await (await fetch("/api/exemplo")).blob(), "livro.epub");
+  f.append("formato", formato);
+  const r = await fetch("/api/exportar", {method: "POST", body: f}), b = new Uint8Array(await r.arrayBuffer());
+  return [r.status, b.length, String.fromCharCode(...b.slice(0, 4))];
+})"""
 
 
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
-    programa = subprocess.Popen([sys.argv[1], "--sem-navegador"], env={**os.environ, "RELEIA_DADOS": pasta})
+class Tela:
+    """Mexe na tela pela porta de teste do componente que a desenha."""
+
+    def __init__(self, endereco):
+        self.ws, self.n = websocket.create_connection(endereco, timeout=60, suppress_origin=True, http_no_proxy=["*"]), 0
+
+    def mandar(self, metodo, **dados):
+        self.n += 1
+        self.ws.send(json.dumps({"id": self.n, "method": metodo, "params": dados}))
+        while (r := json.loads(self.ws.recv())).get("id") != self.n:
+            pass
+        assert "error" not in r, r
+        return r["result"]
+
+    def js(self, codigo):
+        r = self.mandar("Runtime.evaluate", expression=codigo, awaitPromise=True, returnByValue=True, userGesture=True)
+        assert "exceptionDetails" not in r, r["exceptionDetails"]
+        return r["result"].get("value")
+
+    def esperar(self, codigo, segundos=20):
+        return esperar(lambda: self.js(codigo), segundos, codigo)
+
+    def clicar(self, seletor):
+        self.esperar(f"!!document.querySelector({seletor!r})?.checkVisibility()")
+        self.js(f"document.querySelector({seletor!r}).click()")
+
+    def escrever(self, texto, posicao):
+        """Escreve no primeiro parágrafo, depois de tantas letras."""
+        self.js(f"""document.getElementById("papel").focus(); getSelection().collapse(document.querySelector("#papel p").firstChild, {posicao})""")
+        for letra in texto:
+            self.mandar("Input.insertText", text=letra)
+
+
+def esperar(que, segundos, o_que):
+    limite = time.time() + segundos
+    while time.time() < limite:
+        if r := que():
+            return r
+        time.sleep(0.25)
+    raise SystemExit(f"Demorou demais: {o_que}")
+
+
+def confirmar_salvar_como():
+    """Aperta o botão Salvar da janela do Windows."""
+    import ctypes
+    u = ctypes.windll.user32
+    dialogo = esperar(lambda: u.FindWindowW("#32770", None), 15, "a janela Salvar como")
+    time.sleep(1)
+    u.PostMessageW(dialogo, 0x0111, 1, 0)
+
+
+def fechar_janela(programa):
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(programa.pid)], check=True)  # sem /F: é o mesmo que clicar no X
+        return
+    from Xlib import X, display
+    from Xlib.protocol import event
+    d = display.Display()
+    atomo = d.intern_atom
+    for w in d.screen().root.query_tree().children:
+        if "Releia" in (w.get_wm_name() or ""):
+            w.send_event(event.ClientMessage(window=w, client_type=atomo("WM_PROTOCOLS"), data=(32, [atomo("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0])))
+    d.sync()
+
+
+def usar(comando, base: Path, foto=None):
+    livros, dados = base / "livros", base / "dados"
+    ambiente = {**os.environ, "RELEIA_DADOS": str(dados), "RELEIA_LIVROS": str(livros), "RELEIA_PORTA_DE_TESTE": PORTA}
+    inicio, programa = time.time(), subprocess.Popen(comando, env=ambiente)
     try:
-        for _ in range(60):
+        def achar_tela():
+            assert programa.poll() is None, "O programa fechou sozinho."
             try:
-                assert json.loads(pedir("/api/estado"))["app"] == "releia"
-                break
+                with sem_proxy.open(f"http://127.0.0.1:{PORTA}/json", timeout=2) as r:
+                    return next((x["webSocketDebuggerUrl"] for x in json.load(r) if x["url"].startswith("http://127.0.0.1:")), None)
             except OSError:
-                assert programa.poll() is None, "O programa fechou sozinho."
-                time.sleep(1)
-        else:
-            raise SystemExit("O programa não abriu.")
-        assert b"Releia" in pedir("/") and len(pedir("/web/fontes/literata.woff2")) > 10_000
-        livro = pedir("/api/exemplo")
-        assert json.loads(pedir("/api/consertar", {"arquivo": livro}))["paginas"]
-        for formato, comeco in (("epub", b"PK"), ("docx", b"PK"), ("pdf", b"%PDF")):
-            saida = pedir("/api/exportar", {"arquivo": livro, "formato": formato})
-            assert saida.startswith(comeco), formato
-            print(formato, len(saida), "bytes")
+                return None
+        p = Tela(esperar(achar_tela, 60, "a janela abrir"))
+        p.esperar("document.readyState === 'complete' && document.getElementById('exemplo')?.checkVisibility()")
+        print(f"A janela abriu em {time.time() - inicio:.1f} s.")
+
+        p.clicar("#exemplo")
+        p.esperar("!document.getElementById('editor').hidden || document.getElementById('erro-inicio').textContent")
+        assert p.js("!document.getElementById('editor').hidden"), p.js("document.getElementById('erro-inicio').textContent")
+        p.escrever(" sim ", 1)
+        pasta = livros / "O farol da ilha torta"
+        esperar(lambda: (pasta / "edicao.json").exists() and " sim " in (pasta / "edicao.json").read_text("utf-8"), 15, "salvar o livro no disco")
+        p.esperar("document.getElementById('estado').innerText.includes('Salvo no computador')")
+        print("Livro no disco:", sorted(a.name for a in pasta.iterdir()))
+        if foto:
+            time.sleep(1)
+            if WINDOWS:
+                from PIL import ImageGrab
+                ImageGrab.grab().save(Path(foto).with_name("tela-inteira.png"))
+            Path(foto).write_bytes(base64.b64decode(p.mandar("Page.captureScreenshot", format="png")["data"]))
+
+        for formato, comeco in (("epub", "PK"), ("docx", "PK"), ("pdf", "%PDF")):
+            situacao, tamanho, primeiros = p.js(f"{EXPORTAR}({formato!r})")
+            assert situacao == 200 and primeiros.startswith(comeco), (formato, situacao, primeiros)
+            print(formato, tamanho, "bytes")
+
+        aberto = json.loads((dados / "aberto.json").read_text())
+        try:
+            sem_proxy.open(f"http://127.0.0.1:{aberto['porta']}/api/livros", timeout=5)
+            raise SystemExit("Outro programa conseguiu ler os livros.")
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, e.code
+        print("Fechado para quem é de fora.")
+
+        if WINDOWS:
+            p.clicar("#publicar")
+            p.clicar("#janela .formato .botao")
+            confirmar_salvar_como()
+            aviso = p.esperar("document.getElementById('recado').matches(':popover-open') && document.querySelector('#recado span').textContent")
+            salvo = Path(aviso.removeprefix("Salvo em ").strip())
+            assert salvo.read_bytes()[:2] == b"PK", aviso
+            salvo.unlink()
+            print("Salvar como:", salvo)
+            p.js("document.getElementById('janela').close()")
+
+        conto = base / "conto.txt"
+        conto.write_text("Capítulo 1\n\nEra uma vez.\n\nCapítulo 2\n\nFim.", "utf-8")
+        assert subprocess.run([*comando, str(conto)], env=ambiente, timeout=40).returncode == 0
+        p.esperar("document.getElementById('titulo').value === 'conto' && !document.getElementById('editor').hidden")
+        print("Um arquivo do computador abriu na mesma janela.")
+
+        p.escrever(" única", 3)
+        fechar_janela(programa)
+        assert programa.wait(20) == 0, programa.returncode
+        assert "Era única uma vez" in (livros / "conto" / "edicao.json").read_text("utf-8"), "A última palavra se perdeu ao fechar."
+        assert not (dados / "aberto.json").exists()
+        print("Fechou guardando a última palavra.")
+    except (Exception, SystemExit):
+        if programa.poll() is None and "p" in locals():
+            print("Na tela:", p.js("[document.hasFocus(), document.getElementById('estado').innerText, document.getElementById('recado').innerText, document.querySelector('#papel p')?.innerText].join(' | ')"))
+        raise
     finally:
-        programa.terminate()
+        if programa.poll() is None:
+            programa.kill()
+        registro = dados / "releia.log"
+        if registro.exists() and registro.stat().st_size:
+            print("releia.log:", registro.read_text("utf-8")[-4000:])
+
+
+if WINDOWS:
+    sys.stdout.reconfigure(encoding="utf-8")
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+    usar(sys.argv[1].split("|"), Path(t), *sys.argv[2:3])
 print("Tudo certo.")

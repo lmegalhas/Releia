@@ -1,7 +1,8 @@
 // Publicar: relatório de qualidade e arquivos finais, sem nenhuma marca de revisão.
 
-import {$, baixarArquivo, botao, campo, com, criar, erro, icone, janela, nomeDe, pedir, plural, preferencias, preferir, rotular, servidor} from "./base.js";
+import {$, botao, campo, com, criar, erro, icone, janela, nomeDe, pedir, plural, preferencias, preferir, rotular, servidor} from "./base.js";
 import {L, assinar, envio, palavras, sincronizar} from "./livro.js";
+import {salvarArquivo} from "./computador.js";
 import {abertas} from "./notas.js";
 import {SITUACOES} from "./biblia.js";
 import {empacotar} from "./projeto.js";
@@ -85,10 +86,10 @@ export function abrirPublicar() {
       falha.textContent = "Preparando o arquivo…";
       try {
         const [blob, nome, avisos = []] = await gerar(formato);
-        await fazer(blob, nome);
+        if (!await fazer(blob, nome)) { falha.textContent = "Nada foi salvo."; return; }
         falha.textContent = avisos.length ? `Pronto, com ${plural(avisos.length, "aviso", "avisos")}: ${avisos.join(" ")}` : "Pronto.";
       } catch (x) { falha.textContent = ""; erro(x.message); }
-      b.disabled = false;
+      finally { b.disabled = false; }
     };
     const cartoes = com(criar("div", "formatos"), Object.entries(FORMATOS).map(([id, [nome, texto]]) => {
       const c = com(criar("div", "formato"), rotular(criar("h4"), ICONE[id], nome), criar("p", "motivo", texto));
@@ -102,14 +103,14 @@ export function abrirPublicar() {
         f.onsubmit = e => e.preventDefault();
         c.append(f);
       }
-      return com(c, com(criar("div", "escolha"), botao(`Baixar ${nome}`, usar(id, baixarArquivo), "botao escuro", "download"),
+      return com(c, com(criar("div", "escolha"), botao(`Salvar ${nome}`, usar(id, salvarArquivo), "botao escuro", "save"),
         botao("Salvar no Drive", usar(id, (b, n) => salvarNoDrive(id, b, n)), "discreto", "add_to_drive")));
     }));
     const projeto = com(criar("div", "projeto"), rotular(criar("h3"), "computer", "Continuar em outro computador"),
       criar("p", "motivo", "O projeto leva o original, as edições, as notas, a bíblia e as versões. Serve também de cópia de segurança. O chat vai junto."),
-      com(criar("div", "escolha"), botao("Baixar projeto", usar("releia", baixarArquivo), "botao claro", "folder_zip"), botao("Salvar projeto no Drive", usar("releia", (b, n) => salvarNoDrive("releia", b, n)), "discreto", "add_to_drive")));
+      com(criar("div", "escolha"), botao("Salvar projeto", usar("releia", salvarArquivo), "botao claro", "folder_zip"), botao("Salvar projeto no Drive", usar("releia", (b, n) => salvarNoDrive("releia", b, n)), "discreto", "add_to_drive")));
     return [rotular(criar("h3"), "fact_check", "Relatório de qualidade"), criar("p", "", `${prontos} de ${itens.length} itens prontos. Você pode exportar quando quiser.`), lista,
-      rotular(criar("h3"), "download", "Arquivos finais"), criar("p", "motivo", "Saem limpos: só o seu texto com o que você aceitou. Nenhuma sugestão, nota ou comentário vai junto."), cartoes, falha, projeto];
+      rotular(criar("h3"), "save", "Arquivos finais"), criar("p", "motivo", "Saem limpos: só o seu texto com o que você aceitou. Nenhuma sugestão, nota ou comentário vai junto."), cartoes, falha, projeto];
   }, {classe: "larga"});
 }
 $("publicar").onclick = abrirPublicar;

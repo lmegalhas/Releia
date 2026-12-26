@@ -71,17 +71,25 @@ addEventListener("blur", e => { if (e.target === window) soltar(); });
 
 /* ---------- avisos ---------- */
 
+// Com uma janela aberta, só o que está dentro dela recebe cliques: o aviso acompanha a que estiver na frente.
+function acompanhar() {
+  const r = $("recado"), visivel = r.matches(":popover-open"), dono = [...document.querySelectorAll("dialog:modal")].at(-1) || document.body;
+  if (r.parentElement === dono) return;
+  dono.append(r);
+  if (visivel) r.showPopover();
+}
 let somem;
 function recado(texto, classe, acao) {
   const r = $("recado");
   clearTimeout(somem);
-  r.hidePopover?.();
+  r.hidePopover();
   if (!texto) return;
   r.className = classe;
   r.replaceChildren(criar("span", "", texto));
   if (acao) r.append(botao(acao[0], () => { recado(""); acao[1](); }));
   r.append(botaoIcone("close", "Fechar aviso", () => recado(""), "icone fechar"));
-  r.showPopover?.();
+  acompanhar();
+  r.showPopover();
   if (!classe) somem = setTimeout(() => recado(""), acao ? 9000 : 5000);
 }
 export function erro(texto) {
@@ -100,7 +108,7 @@ export async function pedir(caminho, opcoes) {
   try { r = await fetch(caminho, opcoes); }
   catch (e) {
     if (e.name === "AbortError") throw e;
-    throw new Error("O programa do Releia não está respondendo. Confira se ele continua aberto.");
+    throw new Error("O Releia parou de responder por dentro. Feche e abra o programa de novo.");
   }
   if (!r.ok) {
     const d = await r.json().catch(() => ({})), e = new Error(typeof d.detail === "string" ? d.detail : "Algo deu errado no Releia. Tente de novo.");
@@ -119,14 +127,6 @@ export function formulario(campos) {
 }
 export const nomeDe = r => decodeURIComponent(r.headers.get("X-Releia-Nome") || "livro");
 
-export function baixarArquivo(blob, nome) {
-  const a = criar("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = nome;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-}
-
 // O que o servidor sabe: camadas, normas, se a IA está ligada e quanto já gastou.
 export const servidor = {camadas: [], normas: {}, ia: false, modelos: [], provedores: {}, gasto: {total: 0, limite: null}};
 export async function atualizarServidor(dados) {
@@ -139,13 +139,15 @@ export const modeloAtual = () => servidor.modelos.find(m => m.id === preferencia
 export const avisoDeEnvio = () => modeloAtual()?.provedor === "claude" ? "O que a IA lê é enviado para a Anthropic, que faz o Claude."
   : "O que a IA lê é enviado para o Google. No plano grátis do Gemini, ele pode usar esse texto e pessoas podem ler.";
 
-/* ---------- preferências deste navegador ---------- */
+/* ---------- preferências, guardadas no computador ---------- */
 
 export const preferencias = {camadas: ["ortografia", "sintaxe", "semantica", "consistencia"], norma: "abnt", marcas: true, modelo: "", letra: 19, escopo: "livro", painel: true, lateral: true};
-try { Object.assign(preferencias, JSON.parse(localStorage.getItem("releia"))); } catch { /* usa o padrão */ }
+try { Object.assign(preferencias, JSON.parse(document.querySelector("meta[name=preferencias]").content)); } catch { /* usa o padrão */ }
+let gravando = Promise.resolve();
 export function preferir(nome, valor) {
   preferencias[nome] = valor;
-  try { localStorage.setItem("releia", JSON.stringify(preferencias)); } catch { /* vale só para esta visita */ }
+  const corpo = JSON.stringify(preferencias);
+  gravando = gravando.then(() => fetch("/api/preferencias", {method: "PUT", headers: {"Content-Type": "application/json"}, body: corpo, keepalive: true})).catch(() => {});
 }
 
 /* ---------- janelas ---------- */
@@ -174,6 +176,7 @@ export function campo(c) {
 const ICONES = {Criar: "add", Apagar: "delete", Tirar: "delete", "Apagar o acesso": "delete", "Apagar ficha": "delete", "Tirar link": "delete", "Criar senha": "lock", Entrar: "lock_open",
   Continuar: "arrow_forward", "Abrir o Google": "login", Trocar: "key", "Mudar limites": "tune", "Começar": "neurology", "Aceitar todas": "done_all", "Começar a escrever": "edit",
   Guardar: "bookmark_add", Salvar: "save", "Esqueci a senha": "help"};
+let desistir = () => {};
 // Pergunta curta. Devolve os campos, ou null se a pessoa desistir. Com `tentar`, a janela só
 // fecha quando ele der certo; o erro aparece dentro dela.
 export function perguntar(titulo, campos, confirmar, {outra, tentar} = {}) {
@@ -185,6 +188,9 @@ export function perguntar(titulo, campos, confirmar, {outra, tentar} = {}) {
   if (outra) linha.append(botao(outra, () => fim({outra: true}), "discreto lado", ICONES[outra]));
   linha.append(botao("Cancelar", () => fim(null)), ok);
   f.append(linha);
+  desistir();  // uma pergunta por vez: a anterior conta como cancelada
+  if (d.open) d.close();
+  acompanhar();
   d.replaceChildren(f);
   let resolver, resposta = null;
   const fim = r => { resposta = r; d.close(); };
@@ -198,8 +204,10 @@ export function perguntar(titulo, campos, confirmar, {outra, tentar} = {}) {
     catch (x) { falha.textContent = x.message; falha.hidden = false; f.querySelector("input[type=password]")?.select(); }
     ok.disabled = false;
   };
-  d.onclose = () => resolver(resposta);
+  d.onclose = () => { if (!d.open) { resolver(resposta); acompanhar(); } };
+  desistir = () => resolver(null);
   d.showModal();
+  acompanhar();
   if (!campos.some(c => c.nome)) ok.focus();
   return new Promise(r => { resolver = r; });
 }
@@ -215,13 +223,16 @@ export function janela(titulo, montar, {classe = ""} = {}) {
     redesenhar() {
       if (aberta !== esta) return;
       const topo = d.scrollTop, x = botaoIcone("close", "Fechar", () => d.close(), "icone fechar");
-      d.replaceChildren(com(criar("header"), criar("h2", "", titulo), x), com(criar("div", "corpo"), montar(esta)));
+      const novos = [com(criar("header"), criar("h2", "", titulo), x), com(criar("div", "corpo"), montar(esta))];
+      for (const e of d.querySelectorAll(":scope > :not(#recado)")) e.remove();
+      d.prepend(...novos);
       d.scrollTop = topo;
     },
   };
-  d.onclose = () => { if (aberta === esta) aberta = null; };
+  d.onclose = () => { if (aberta === esta) aberta = null; acompanhar(); };
   esta.redesenhar();
   if (!d.open) d.showModal();
+  acompanhar();
   d.scrollTop = 0;
   return esta;
 }

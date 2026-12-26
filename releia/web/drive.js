@@ -2,6 +2,7 @@
 
 import {avisar, botao, campo, com, criar, emitir, erro, formulario, janela, mandar, nomeDe, pedir, perguntar, plural, rotular} from "./base.js";
 import {L, guardarLogo} from "./livro.js";
+import {abrirLink} from "./computador.js";
 
 let estado = null;
 export const situacaoDoDrive = () => estado;
@@ -53,17 +54,13 @@ export async function configurar() {
 
 // Abre a janela do Google e espera a pessoa terminar. Devolve os arquivos escolhidos, ou null se desistiu.
 async function login(escolher) {
-  let endereco;
-  // A aba abre no clique, senão o navegador bloqueia.
-  const aba = window.open("about:blank");
-  try { ({endereco} = await (await pedir(`/api/drive/login?escolher=${escolher}`, {method: "POST"})).json()); }
-  catch (e) { aba?.close(); throw e; }
-  if (aba) { aba.opener = null; aba.location.replace(endereco); }
+  // O Google não aceita login dentro de programas: a página abre no navegador da pessoa.
+  const {endereco} = await (await pedir(`/api/drive/login?escolher=${escolher}`, {method: "POST"})).json();
+  abrirLink(endereco);
   let parar = false, ids = null;
-  const link = criar("a", "botao escuro", "Abrir a página do Google");
-  Object.assign(link, {href: endereco, target: "_blank", rel: "noopener noreferrer"});
   const j = janela(escolher ? "Escolha no Google Drive" : "Entre na sua conta do Google", () => [
-    criar("p", "", "Continue na aba do Google que abriu. O Releia só enxerga os arquivos que você escolher lá e os que ele mesmo criar."), !aba && link], {});
+    criar("p", "", "Continue na página do Google que abriu no seu navegador. O Releia só enxerga os arquivos que você escolher lá e os que ele mesmo criar."),
+    botao("Abrir a página de novo", () => abrirLink(endereco), "discreto", "open_in_new")]);
   while (!parar) {
     await new Promise(r => setTimeout(r, 1200));
     if (!j.viva()) return null;
@@ -80,10 +77,9 @@ async function login(escolher) {
 async function preparar() {
   return await entrar() && (estado.configurado || await configurar());
 }
-// O login pode ter sido pedido depois de várias janelas: um botão garante o clique que abre a aba.
 async function ligar() {
   if (estado.ligado) return true;
-  if (!await perguntar("Entrar no Google", [{texto: "Uma aba do Google vai abrir para você liberar o acesso."}], "Abrir o Google")) return false;
+  if (!await perguntar("Entrar no Google", [{texto: "A página do Google vai abrir no seu navegador para você liberar o acesso."}], "Abrir o Google")) return false;
   return await login(false) !== null && estado.ligado;
 }
 
@@ -120,7 +116,7 @@ export async function salvarNoDrive(formato, blob, nome) {
   L.drive = {...L.drive, [formato]: r.id};
   guardarLogo();
   atualizarDrive();
-  avisar(`“${nome}” está no seu Drive.`, /^https:\/\//.test(r.link) && ["Abrir no Drive", () => window.open(r.link, "_blank", "noopener,noreferrer")]);
+  avisar(`“${nome}” está no seu Drive.`, /^https:\/\//.test(r.link) && ["Abrir no Drive", () => abrirLink(r.link)]);
   return r;
 }
 

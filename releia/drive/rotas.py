@@ -133,7 +133,7 @@ def volta(state: str = "", code: str = "", picked_file_ids: str = "", error: str
     # Chega do Google, sem o cookie da tela. Quem prova a origem é o state, de uso único.
     try:
         drive.voltar(state, code, picked_file_ids, error)
-        titulo, texto = "Tudo certo", "Pode fechar esta aba e voltar para o Releia."
+        titulo, texto = "Tudo certo", "Pode fechar esta página e voltar para o Releia."
     except ErroCofre as e:
         titulo, texto = "Não deu certo", str(e)
     return HTMLResponse(f'<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Releia</title>'

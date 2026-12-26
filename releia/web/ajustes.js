@@ -3,6 +3,7 @@
 import {$, atualizarServidor, avisar, botao, campo, com, criar, dolares, erro, icone, janela, mandar, rotular, servidor} from "./base.js";
 import {L, mudou} from "./livro.js";
 import {atualizarDrive, painelDoDrive} from "./drive.js";
+import {abrirPasta, pastaDosLivros} from "./computador.js";
 import {nomeDaCamada} from "./notas.js";
 
 function ia(j) {
@@ -47,7 +48,11 @@ function dispensados(j) {
     : criar("p", "motivo", "Nenhum.")];
 }
 export async function abrirAjustes() {
-  const j = janela("Ajustes", k => [rotular(criar("h3"), "neurology", "Inteligência artificial"), ...ia(k), rotular(criar("h3"), "add_to_drive", "Google Drive"), ...painelDoDrive(k), ...dispensados(k)]);
+  let pasta;
+  try { pasta = await pastaDosLivros(); } catch (e) { return erro(e.message); }
+  const j = janela("Ajustes", k => [rotular(criar("h3"), "neurology", "Inteligência artificial"), ...ia(k), rotular(criar("h3"), "add_to_drive", "Google Drive"), ...painelDoDrive(k),
+    rotular(criar("h3"), "computer", "Livros neste computador"), criar("p", "", `Cada livro tem uma pasta própria em ${pasta}, com o original e as edições.`),
+    botao("Abrir a pasta", () => abrirPasta("livros"), "botao claro", "folder_open"), ...dispensados(k)]);
   try { await Promise.all([atualizarDrive(), atualizarServidor()]); j.redesenhar(); } catch (e) { erro(e.message); }
 }
 for (const b of document.querySelectorAll("[data-ajustes]")) b.onclick = abrirAjustes;

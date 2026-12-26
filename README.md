@@ -1,10 +1,12 @@
 # Releia
 
-Editor visual de ebooks com revisão em camadas. Conserta o arquivo, aponta problemas no texto e exporta EPUB, PDF e Word.
+Programa de computador para revisar e consertar ebooks. Abre em janela própria, sem navegador, e guarda os livros em pastas no seu disco. Conserta o arquivo, aponta problemas no texto e exporta EPUB, PDF e Word.
 
 **O texto é do autor.** Nem as regras nem a IA mudam o livro por conta própria. Tudo vira sugestão, mostrada na página: riscado é o que sairia, verde é o que entraria. Cada uma pode ser aceita, ignorada ou ignorada no livro todo.
 
-## Abrir
+## Instalar
+
+**No Windows:** na aba [Actions](https://github.com/lmegalhas/Releia/actions), abra a última execução que passou e baixe `Releia-Windows`, no fim da página (precisa estar logado no GitHub). Dentro do .zip está o `Releia-Instalador.exe`. Ele não pede senha de administrador e cria os atalhos. O programa não tem assinatura digital, então o Windows pode mostrar um aviso.
 
 **Com Python 3.10 ou mais novo:**
 
@@ -15,9 +17,7 @@ pip install -e .
 releia
 ```
 
-O navegador abre em http://127.0.0.1:8000. Tem um livro de exemplo na tela inicial.
-
-**No Windows, sem instalar Python:** na aba [Actions](https://github.com/lmegalhas/Releia/actions), abra a última execução que passou e baixe `Releia-Windows`, no fim da página (precisa estar logado no GitHub). É um programa de dois cliques que liga o Releia e abre o navegador. Ele não tem assinatura digital, então o Windows pode mostrar um aviso.
+No Linux, instale com `pip install -e ".[linux]"`: a janela precisa do Qt. Tem um livro de exemplo na tela inicial.
 
 ## O que faz
 
@@ -30,6 +30,19 @@ O navegador abre em http://127.0.0.1:8000. Tem um livro de exemplo na tela inici
 - **Versões:** uma antes e outra depois de cada rodada de sugestões aceitas. O manuscrito original nunca é alterado nem apagado.
 - **Publicar:** relatório de qualidade e exportação limpa em EPUB, PDF diagramado e Word. O arquivo `.releia` leva o projeto inteiro para outro computador.
 - **Google Drive:** abre e salva, com senha e limites.
+
+## Onde ficam os livros
+
+Na pasta `Releia` do seu usuário (no Windows, `C:\Users\você\Releia`), uma pasta para cada livro:
+
+| Arquivo | O que é |
+|---|---|
+| `original.epub` | o arquivo de que o livro partiu. Nunca é alterado |
+| `fonte.docx`, `fonte.txt`… | o Word ou o texto importado, quando houve um |
+| `edicao.json` | tudo o que foi feito: edições, notas, versões, bíblia e chat |
+| `ficha.json` | título, data e capa, para a lista da tela inicial |
+
+O Releia salva sozinho enquanto você escreve e antes de fechar. Dá para copiar, renomear ou guardar essas pastas em outro lugar. Apagar um livro na tela manda a pasta para a Lixeira. Desinstalar o programa não apaga os livros.
 
 ## O que funciona sem IA
 
@@ -70,10 +83,9 @@ Na primeira vez, o Releia pede para você criar uma senha e mostra o passo a pas
 
 ## Privacidade
 
-- O Releia roda no seu computador. Os livros ficam guardados no navegador: limpar os dados dele apaga os livros da lista. Baixe o projeto em Publicar para ter uma cópia.
+- A janela conversa com a parte interna por um endereço do próprio computador, com uma chave que muda cada vez que o programa abre. Navegador, sites e outros aparelhos da rede não entram.
 - As chaves da IA e o acesso ao Drive ficam na pasta `.releia` do seu usuário. As chaves da IA ficam sem criptografia: quem usa a sua conta do computador consegue ler.
 - Só saem do computador os trechos que a IA lê (para o Google ou para a Anthropic, conforme o modelo), as buscas de fontes que ela faz e o que você salva no Drive.
-- Não tem login de usuários. Não coloque na internet.
 
 ## Para programar
 
@@ -92,8 +104,10 @@ Os testes com o EPUBCheck, o validador oficial, precisam de Java e são pulados 
 | `releia/drive/` | cofre da senha, limites e conversa com o Google |
 | `releia/rotas/` | endereços que a tela chama |
 | `releia/web/` | a tela, em módulos JavaScript, sem etapa de build. Os ícones ficam em `icones.svg` |
-| `empacotar/` | programa de dois cliques (`pip install -e ".[exe]"` e `pyinstaller empacotar/releia.spec`) |
+| `releia/janela.py`, `releia/computador.py` | a janela e o que ela pede ao sistema: salvar, abrir pastas, fechar |
+| `releia/biblioteca.py` | os livros no disco |
+| `empacotar/` | programa e instalador do Windows, e o teste que usa o programa instalado |
 
 Uma camada nova é um arquivo em `releia/revisao/` e uma linha na lista de `releia/revisao/__init__.py`; ela aparece sozinha na tela.
 
-Variáveis opcionais: `RELEIA_DADOS` (pasta dos ajustes), `RELEIA_MODELO` (modelo da IA), `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`. Elas também podem ficar num arquivo `.env` na pasta de onde você abre o Releia.
+Variáveis opcionais: `RELEIA_LIVROS` (pasta dos livros), `RELEIA_DADOS` (pasta dos ajustes), `RELEIA_MODELO` (modelo da IA), `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`. Elas também podem ficar num arquivo `.env` na pasta de onde você abre o Releia.

@@ -1,29 +1,43 @@
-// Guarda os livros em edição no próprio navegador (IndexedDB). O arquivo original fica separado e
-// é gravado uma vez só: nada do que a pessoa edita passa por cima dele.
-const GAVETAS = ["livros", "capas", "arquivos"];
-let banco;
-function abrir() {
-  return banco ??= new Promise((ok, falha) => {
-    const p = indexedDB.open("releia", 1);
-    p.onupgradeneeded = () => GAVETAS.forEach(g => p.result.createObjectStore(g, {keyPath: "id"}));
-    p.onsuccess = () => ok(p.result);
-    p.onerror = () => falha(p.error);
+// Guarda os livros em edição no disco do computador, uma pasta para cada um. O arquivo original vai uma
+// vez só: nada do que a pessoa edita passa por cima dele.
+
+import {formulario, pedir} from "./base.js";
+
+// As versões repetem quase as mesmas edições: cada uma entra uma vez só na tabela, e as listas guardam o número dela.
+export function compactar({operacoes, versoes, ...resto}) {
+  const tabela = [], numeros = new Map();
+  const numero = o => { if (!numeros.has(o)) { numeros.set(o, tabela.length); tabela.push(o); } return numeros.get(o); };
+  return {operacoes: operacoes.map(numero), versoes: versoes.map(v => ({...v, operacoes: v.operacoes.map(numero)})), tabela, resto};
+}
+export function descompactar({operacoes, versoes, tabela, resto}) {
+  const lista = ns => ns.map(n => { if (!tabela[n]) throw new Error(); return tabela[n]; });
+  return {...resto, operacoes: lista(operacoes), versoes: versoes.map(v => ({...v, operacoes: lista(v.operacoes)}))};
+}
+
+// O original vai na primeira gravação, que cria a pasta. Vai de novo só se a pasta sumir com o livro aberto.
+let aberto = {};
+export const livroAberto = (id, original, fonte, temPasta) => { aberto = {id, temPasta, arquivos: {original, ...(fonte && {fonte})}}; };
+
+const json = x => new Blob([JSON.stringify(x)]);
+let fila = Promise.resolve();
+export function guardar(ficha, edicao) {
+  const corpo = {ficha: json(ficha), edicao: json(compactar(edicao))}, livro = aberto;
+  const mandar = extra => pedir("/api/livros", {method: "PUT", body: formulario({...corpo, ...extra})});
+  // Uma gravação por vez, na ordem.
+  return fila = fila.catch(() => {}).then(async () => {
+    try { await mandar(livro.temPasta ? {} : livro.arquivos); }
+    catch (e) {
+      if (e.status !== 404) throw e;
+      await mandar(livro.arquivos);
+    }
+    livro.temPasta = true;
   });
 }
-async function usar(modo, fazer) {
-  const t = (await abrir()).transaction(GAVETAS, modo);
-  return new Promise((ok, falha) => {
-    const p = fazer(...GAVETAS.map(g => t.objectStore(g)));
-    t.oncomplete = () => ok(Array.isArray(p) ? p.map(x => x.result) : p?.result);
-    t.onerror = t.onabort = () => falha(t.error);
-  });
-}
-export const guardarArquivo = (id, arquivo, fonte) => usar("readwrite", (l, c, a) => { a.put({id, arquivo, fonte}); });
-export const guardar = (livro, capa) => usar("readwrite", (l, c) => { l.put(livro); c.put(capa); });
-// A lista da tela inicial lê só as capas, sem carregar os livros.
-export const listar = async () => (await usar("readonly", (_, c) => c.getAll())).sort((a, b) => b.data - a.data);
+export const listar = async () => (await pedir("/api/livros")).json();
 export async function pegar(id) {
-  const [livro, arquivos] = await usar("readonly", (l, _, a) => [l.get(id), a.get(id)]);
-  return livro && arquivos ? {...livro, ...arquivos} : null;
+  const {nomes, edicao} = await (await pedir(`/api/livros/${id}`)).json();
+  const arquivo = async qual => new File([await (await pedir(`/api/livros/${id}/${qual}`)).blob()], nomes[qual]);
+  const [original, fonte] = await Promise.all([arquivo("original"), nomes.fonte ? arquivo("fonte") : null]);
+  return {...descompactar(edicao), id, arquivo: original, fonte, noDisco: true};
 }
-export const apagar = id => usar("readwrite", (...todas) => { todas.forEach(g => g.delete(id)); });
+export const apagar = id => pedir(`/api/livros/${id}`, {method: "DELETE"});
