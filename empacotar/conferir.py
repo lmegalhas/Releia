@@ -158,7 +158,7 @@ def usar(comando, base: Path, foto=None):
                     return next((x["webSocketDebuggerUrl"] for x in json.load(r) if x["url"].startswith("http://127.0.0.1:")), None)
             except OSError:
                 return None
-        p = Tela(esperar(achar_tela, 60, "a janela abrir"))
+        p = Tela(esperar(achar_tela, 100, "a janela abrir"))
         p.esperar("document.readyState === 'complete' && document.getElementById('exemplo')?.checkVisibility()")
         print(f"A janela abriu em {time.time() - inicio:.1f} s.")
 

@@ -93,20 +93,27 @@ class Janela:
         computador.mostrar, computador.mudar_titulo = self.mostrar, w.set_title
 
     def carregar(self):
-        """Roda com a janela já na tela: carregar o resto do programa leva alguns segundos."""
-        self.w.events.loaded.wait(20)
-        if sys.platform == "win32":
-            try:
-                self.acertar_windows()
-            except Exception:
-                log.exception("A janela abriu sem os acertos do Windows")
+        """Roda enquanto a janela abre. O resto do programa leva alguns segundos para carregar, e a janela também."""
+        pronta = self.w.events.loaded
         try:
             porta = ligar_servidor()
             dados.gravar(ABERTO, {"porta": porta, "chave": self.chave})
+            if not pronta.wait(90):
+                raise RuntimeError("A peça do sistema que desenha a tela não iniciou. Reinicie o computador e tente de novo.")
+            if sys.platform == "win32":
+                try:
+                    self.acertar_windows()
+                except Exception:
+                    log.exception("A janela abriu sem os acertos do Windows")
             self.w.load_url(f"http://127.0.0.1:{porta}/?chave={self.chave}")
         except Exception as e:
             log.exception("O programa não carregou")
-            self.w.load_html(ESPERA % escape(f"O Releia não conseguiu abrir. {e} Os detalhes estão em {dados.pasta() / 'releia.log'}"))
+            texto = f"O Releia não conseguiu abrir. {e} Os detalhes estão em {dados.pasta() / 'releia.log'}"
+            if pronta.is_set():
+                self.w.load_html(ESPERA % escape(texto))
+            else:
+                computador.recado(texto)
+                self.fechar(True)
 
     def acertar_windows(self):
         from System import Action
@@ -170,6 +177,8 @@ class Janela:
         from System.Windows.Forms import FormWindowState
 
         form = self.w.native
+        if not form or not form.IsHandleCreated:
+            return  # ainda está abrindo: já vai aparecer
 
         def trazer():
             if form.WindowState == FormWindowState.Minimized:
@@ -217,7 +226,7 @@ class Janela:
 
 
 def abrir(arquivo: str | None = None):
-    trava, limite = pegar_trava(), time.time() + 25
+    trava, limite = pegar_trava(), time.time() + 100
     while not trava:
         # O outro pode ainda estar abrindo, como em dois cliques seguidos no atalho.
         if chamar_o_que_ja_esta_aberto(arquivo):

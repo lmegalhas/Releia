@@ -40,6 +40,15 @@ def pedir_para_abrir(caminho: str | None):
         avisar("abrir")
 
 
+def recado(texto: str, pergunta=False) -> bool:
+    """Janela simples do sistema, para quando a do Releia não consegue abrir."""
+    if sys.platform != "win32":
+        print(texto, file=sys.stderr)
+        return False
+    import ctypes
+    return ctypes.windll.user32.MessageBoxW(None, texto, "Releia", 0x24 if pergunta else 0x10) == 6
+
+
 def abrir_link(url: str):
     webbrowser.open(url)
 

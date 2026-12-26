@@ -5,18 +5,10 @@ import os
 import sys
 
 from . import dados
+from .computador import recado
 
 SEM_WEBVIEW2 = ("O Releia precisa do WebView2, uma peça da Microsoft que já vem no Windows 11 e na maioria dos Windows 10.\n\n"
                 "Quer abrir a página da Microsoft para instalar?")
-
-
-def recado(texto: str, pergunta=False) -> bool:
-    """Janela simples do sistema, para quando a do Releia não consegue abrir."""
-    if sys.platform != "win32":
-        print(texto, file=sys.stderr)
-        return False
-    import ctypes
-    return ctypes.windll.user32.MessageBoxW(None, texto, "Releia", 0x24 if pergunta else 0x10) == 6
 
 
 def falta_webview2() -> bool:
