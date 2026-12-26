@@ -4,6 +4,7 @@
 """
 
 import base64
+import contextlib
 import json
 import os
 import subprocess
@@ -78,6 +79,22 @@ def confirmar_salvar_como():
     u.PostMessageW(dialogo, 0x0111, 1, 0)
 
 
+def insistir(p, dados: Path, vezes=150):
+    """Chama a janela para a frente muitas vezes enquanto ela trabalha. Já houve uma trava aqui, que só aparecia às vezes."""
+    aberto = json.loads((dados / "aberto.json").read_text())
+    p.js("window.aperto = setInterval(() => fetch('/api/computador').catch(() => {}), 4), 0")
+    inicio = time.time()
+    for n in range(vezes):
+        pedido = urllib.request.Request(f"http://127.0.0.1:{aberto['porta']}/api/computador/chamar", b"{}",
+                                        {"Content-Type": "application/json", "X-Releia-Chave": aberto["chave"]})
+        try:
+            sem_proxy.open(pedido, timeout=10).read()
+        except OSError as e:
+            raise SystemExit(f"A janela travou na chamada {n + 1}: {e}")
+    p.js("clearInterval(window.aperto)")
+    print(f"Chamada {vezes} vezes em {time.time() - inicio:.1f} s, sem travar.")
+
+
 def medir_janela():
     import ctypes
     from ctypes import wintypes
@@ -125,6 +142,7 @@ def usar(comando, base: Path, foto=None):
         assert sorted(str(x.poll()) for x in dois) == ["0", "None"], [x.poll() for x in dois]
         programa = next(x for x in dois if x.poll() is None)
         print("Aberto duas vezes seguidas, ficou uma janela só.")
+        insistir(p, dados)
 
         p.clicar("#exemplo")
         p.esperar("!document.getElementById('editor').hidden || document.getElementById('erro-inicio').textContent")
@@ -181,7 +199,9 @@ def usar(comando, base: Path, foto=None):
         print("Fechou guardando a última palavra.")
     except (Exception, SystemExit):
         if programa.poll() is None and "p" in locals():
-            print("Na tela:", p.js("[document.hasFocus(), document.getElementById('estado').innerText, document.getElementById('recado').innerText, document.querySelector('#papel p')?.innerText].join(' | ')"))
+            p.ws.settimeout(5)
+            with contextlib.suppress(Exception):  # a tela pode estar travada: vale o erro de antes
+                print("Na tela:", p.js("[document.hasFocus(), document.getElementById('estado').innerText, document.getElementById('recado').innerText, document.querySelector('#papel p')?.innerText].join(' | ')"))
         raise
     finally:
         for x in dois:

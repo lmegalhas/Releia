@@ -155,11 +155,29 @@ class Janela:
             self.w.destroy()
 
     def mostrar(self):
+        if sys.platform == "win32":
+            return self.mostrar_windows()
         if self.minimizada:
             self.w.maximize() if self.cheia else self.w.restore()
         self.w.show()
         self.w.on_top = True
         self.w.on_top = False
+
+    def mostrar_windows(self):
+        # Tudo na linha da própria janela, e sem esperar por ela. O `on_top` da biblioteca mexe na janela de fora,
+        # segurando o Python: se a janela precisasse dele no mesmo instante, um esperava o outro para sempre.
+        from System import Action
+        from System.Windows.Forms import FormWindowState
+
+        form = self.w.native
+
+        def trazer():
+            if form.WindowState == FormWindowState.Minimized:
+                form.WindowState = FormWindowState.Maximized if self.cheia else FormWindowState.Normal
+            form.TopMost = True
+            form.TopMost = False
+            form.Activate()
+        form.BeginInvoke(Action(trazer))
 
     def salvar_como(self, nome: str) -> Path | None:
         final = Path(nome).suffix
