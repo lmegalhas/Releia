@@ -164,15 +164,19 @@ def test_fechar_espera_a_tela_guardar(monkeypatch):
     assert j.ao_fechar() is True
 
 
-def test_salvar_como_nunca_passa_por_cima_sem_perguntar(tmp_path):
+@pytest.mark.parametrize("sistema", ["win32", "linux"])
+def test_salvar_como_nunca_passa_por_cima_sem_perguntar(tmp_path, monkeypatch, sistema):
+    monkeypatch.setattr(janela.sys, "platform", sistema)
     escolhido = [str(tmp_path / "livro")]
-    falsa = types.SimpleNamespace(w=types.SimpleNamespace(create_file_dialog=lambda *a, **k: escolhido), webview=types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=30)))
+    falsa = types.SimpleNamespace(w=types.SimpleNamespace(create_file_dialog=lambda *a, **k: tuple(escolhido) or None),
+                                  webview=types.SimpleNamespace(FileDialog=types.SimpleNamespace(SAVE=30)),
+                                  salvar_como_windows=lambda *a: escolhido[0] if escolhido else None)
     assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro.epub"
     (tmp_path / "livro.epub").write_bytes(b"meu")
     assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro (2).epub"
     escolhido[0] = str(tmp_path / "livro.EPUB")
     assert janela.Janela.salvar_como(falsa, "x.epub") == tmp_path / "livro.EPUB"
-    falsa.w.create_file_dialog = lambda *a, **k: None
+    escolhido.clear()
     assert janela.Janela.salvar_como(falsa, "x.epub") is None
 
 
