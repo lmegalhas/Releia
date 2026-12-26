@@ -179,13 +179,32 @@ class Janela:
             form.Activate()
         form.BeginInvoke(Action(trazer))
 
+    def salvar_como_windows(self, nome: str, pasta: str, final: str, tipo: str) -> str | None:
+        # Na linha da janela, como o Windows pede. A biblioteca abre a pergunta em outra, e às vezes ela fica presa.
+        from System import Action
+        from System.Windows.Forms import DialogResult, SaveFileDialog
+
+        form, escolhido = self.w.native, []
+
+        def perguntar():
+            d = SaveFileDialog()
+            d.Filter, d.DefaultExt = f"{tipo} (*{final})|*{final}", final.lstrip(".")
+            d.InitialDirectory, d.FileName, d.RestoreDirectory = pasta, nome, True
+            if d.ShowDialog(form) == DialogResult.OK:
+                escolhido.append(str(d.FileName))
+        form.Invoke(Action(perguntar))
+        return escolhido[0] if escolhido else None
+
     def salvar_como(self, nome: str) -> Path | None:
         final = Path(nome).suffix
         tipos = {".epub": "Livro EPUB", ".pdf": "PDF", ".docx": "Documento do Word", ".releia": "Projeto do Releia"}
         ultima = computador.ultimo.parent if computador.ultimo else next((p for p in (Path.home() / "Documents", Path.home() / "Documentos") if p.is_dir()), Path.home())
-        r = self.w.create_file_dialog(self.webview.FileDialog.SAVE, directory=str(ultima), save_filename=nome,
-                                      file_types=(f"{tipos[final]} (*{final})",) if final in tipos else ())
-        caminho = r if isinstance(r, str) else r[0] if r else None
+        if sys.platform == "win32":
+            caminho = self.salvar_como_windows(nome, str(ultima), final, tipos.get(final, "Arquivo"))
+        else:
+            r = self.w.create_file_dialog(self.webview.FileDialog.SAVE, directory=str(ultima), save_filename=nome,
+                                          file_types=(f"{tipos[final]} (*{final})",) if final in tipos else ())
+            caminho = r if isinstance(r, str) else r[0] if r else None
         if not caminho:
             return None
         if Path(caminho).suffix.lower() == final.lower():

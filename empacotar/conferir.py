@@ -70,13 +70,37 @@ def esperar(que, segundos, o_que):
     raise SystemExit(f"Demorou demais: {o_que}")
 
 
-def confirmar_salvar_como():
-    """Aperta o botão Salvar da janela do Windows."""
+def janelas(pid):
+    """As janelas visíveis do programa no Windows: (número, tipo, título)."""
     import ctypes
-    u = ctypes.windll.user32
-    dialogo = esperar(lambda: u.FindWindowW("#32770", None), 15, "a janela Salvar como")
-    time.sleep(1)
-    u.PostMessageW(dialogo, 0x0111, 1, 0)
+    from ctypes import wintypes
+    u, achadas = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def ver(janela, _):
+        dono, tipo, titulo = wintypes.DWORD(), ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(200)
+        u.GetWindowThreadProcessId(janela, ctypes.byref(dono))
+        if dono.value == pid and u.IsWindowVisible(janela):
+            u.GetClassNameW(janela, tipo, 200)
+            u.GetWindowTextW(janela, titulo, 200)
+            achadas.append((janela, tipo.value, titulo.value))
+        return True
+    u.EnumWindows(ver, 0)
+    return achadas
+
+
+def responder_salvar_como(pid, botao):
+    """Aperta Salvar (1) ou Cancelar (2) na janela do Windows, até ela sumir."""
+    import ctypes
+    esperar(lambda: any(tipo == "#32770" for _, tipo, _ in janelas(pid)), 15, "a janela Salvar como")
+
+    def apertar():
+        abertas = [n for n, tipo, _ in janelas(pid) if tipo == "#32770"]
+        for n in abertas:
+            ctypes.windll.user32.PostMessageW(n, 0x0111, botao, 0)
+        time.sleep(0.5)
+        return not abertas
+    esperar(apertar, 15, "o Salvar como fechar")
 
 
 def insistir(p, dados: Path, vezes=150):
@@ -176,8 +200,14 @@ def usar(comando, base: Path, foto=None):
 
         if WINDOWS:
             p.clicar("#publicar")
-            p.clicar("#janela .formato .botao")
-            confirmar_salvar_como()
+            for _ in range(6):
+                p.js("document.querySelector('.aviso-exportar').textContent = ''")
+                p.clicar("#janela .formato .botao:enabled")
+                responder_salvar_como(programa.pid, 2)
+                p.esperar("document.querySelector('.aviso-exportar').textContent === 'Nada foi salvo.'")
+            print("Desistir do Salvar como, 6 vezes: tudo bem.")
+            p.clicar("#janela .formato .botao:enabled")
+            responder_salvar_como(programa.pid, 1)
             aviso = p.esperar("document.getElementById('recado').matches(':popover-open') && document.querySelector('#recado span').textContent")
             salvo = Path(aviso.removeprefix("Salvo em ").strip())
             assert salvo.read_bytes()[:2] == b"PK", aviso
@@ -191,6 +221,10 @@ def usar(comando, base: Path, foto=None):
         p.esperar("document.getElementById('titulo').value === 'conto' && !document.getElementById('editor').hidden")
         print("Um arquivo do computador abriu na mesma janela.")
 
+        apagar = "(async () => { const l = (await (await fetch('/api/livros')).json()).find(x => x.titulo.startsWith('O farol')); return (await fetch('/api/livros/' + l.id, {method: 'DELETE'})).status; })()"
+        assert p.js(apagar) == 200 and not pasta.exists(), "O livro não foi para a Lixeira."
+        print("Livro apagado foi para a Lixeira.")
+
         p.escrever(" única", 3)
         fechar_janela(programa)
         assert programa.wait(20) == 0, programa.returncode
@@ -199,6 +233,8 @@ def usar(comando, base: Path, foto=None):
         print("Fechou guardando a última palavra.")
     except (Exception, SystemExit):
         if programa.poll() is None and "p" in locals():
+            if WINDOWS:
+                print("Janelas:", janelas(programa.pid))
             p.ws.settimeout(5)
             with contextlib.suppress(Exception):  # a tela pode estar travada: vale o erro de antes
                 print("Na tela:", p.js("[document.hasFocus(), document.getElementById('estado').innerText, document.getElementById('recado').innerText, document.querySelector('#papel p')?.innerText].join(' | ')"))
